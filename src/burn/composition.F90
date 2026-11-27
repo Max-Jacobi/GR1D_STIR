@@ -61,32 +61,8 @@ module composition
       real(8)          :: binding_energy ! Total Binding Energy in keV
   end type isotope
 
-  ! Array constructor for the 22 requested isotopes (sorted by Z, then A)
-  ! Data based on AME2020 values
-  type(isotope), parameter :: ISOTOPES(22) = [ &
-      isotope('He',  2,  3,  14931.218,   7718.042), &
-      isotope('He',  2,  4,   2424.915,  28295.663), &
-      isotope('C ',  6, 12,      0.000,  92161.734), &
-      isotope('O ',  8, 16,  -4737.002, 127619.314), &
-      isotope('Ne', 10, 20,  -7041.931, 160644.821), &
-      isotope('Mg', 12, 24, -13933.567, 198257.035), &
-      isotope('Si', 14, 28, -21492.794, 236536.840), &
-      isotope('S ', 16, 32, -26015.545, 271780.169), &
-      isotope('S ', 16, 36, -30820.180, 308870.076), &
-      isotope('Ar', 18, 36, -30231.541, 306716.743), &
-      isotope('Ca', 20, 40, -34846.111, 342051.891), &
-      isotope('Ti', 22, 44, -37548.800, 375475.158), &
-      isotope('Ti', 22, 50, -48332.900, 434687.166), &
-      isotope('Cr', 24, 48, -42817.500, 411464.436), &
-      isotope('Fe', 26, 52, -48330.600, 447698.114), &
-      isotope('Fe', 26, 54, -56253.700, 471763.850), &
-      isotope('Fe', 26, 56, -60605.400, 492258.186), &
-      isotope('Fe', 26, 58, -62153.500, 509948.922), &
-      isotope('Fe', 26, 60, -61405.600, 525343.658), &
-      isotope('Fe', 26, 62, -58872.400, 538953.094), &
-      isotope('Ni', 28, 56, -53907.300, 483995.392), &
-      isotope('Ni', 28, 62, -66746.100, 545262.100)  &
-  ]
+  ! AME masses for all nuclei a network may contain (gen_isotopes.py)
+  include 'isotopes.inc'
 
 contains
 
@@ -210,6 +186,10 @@ contains
         ! 4. Handle exact Mass Excess for free nucleons (Optional but recommended for NSE)
         ! Even though BE is 0, free nucleons have a non-zero Mass Excess.
         if (.not. found) then
+            if (INT(A(iIso)) /= 1) then
+               write(*,*) "composition: no mass data for A,Z =", INT(A(iIso)), INT(Z(iIso))
+               stop "Aborting!"
+            endif
             if (Z(iIso) == 1 .and. A(iIso) == 1) then
                 ME(iIso) = 7.288971d0  ! 1H (atomic) Mass Excess in MeV
             else if (Z(iIso) == 0 .and. A(iIso) == 1) then
