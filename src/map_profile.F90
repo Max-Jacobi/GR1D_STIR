@@ -4,7 +4,7 @@ subroutine map_profile(lprofile_name)
   use GR1D_module
   use grad_module, only: QuadraticInterpolation1D, LinearInterpolation1D
 #ifdef HAVE_BURN
-  use composition, only: nspec_net, aion, composition_set_free_nucleons
+  use composition, only: nspec_net, aion, zion
   use nse, only: nse_solve
 #endif
   implicit none
@@ -146,24 +146,15 @@ subroutine map_profile(lprofile_name)
     enddo
   enddo
   Yion = MAX(Yion, 1.0d-50) ! floor to avoid small overshoots above 1 in some zones
-
-  ! The progenitor compo file carries only the network species (which sum to < 1 in
-  ! mass; the rest is free nucleons).  Fill the appended n,p slots so the full
-  ! composition carries every baryon and matches ye(i) -- this is what feeds a
-  ! complete, Ye-consistent composition into the EOS evaluations.  No-op for a
-  ! network that already includes n,p (nspec == nspec_net).
-  do i=1,n1
-     call composition_set_free_nucleons(Yion(:,i), ye(i))
-  enddo
   deallocate(x_profile, pY)
 
-  ! Zones that start at or above the blend window get the NSE composition: the
-  ! progenitor composition is not representable by the network in the
-  ! neutron-rich core (most of its mass lands in the appended free nucleons),
-  ! which would corrupt the Helmholtz side of the blend.  Seeding also the
-  ! T >= T_eos_high zones (whose Yion the EOS itself never reads) matters because
-  ! their composition is advected, and a zone crossing T_eos_high downward hits the
-  ! blended EOS in con2prim BEFORE the burn loop in Step.F90 can reseed it.
+  ! Initial composition by temperature regime (Cheong & Fryer 2026, Sec. 2.2.1/4):
+  !   T >= T_eos_low : NSE at the progenitor (rho, T, ye).  This includes the
+  !                    T >= T_eos_high zones, whose Yion the EOS does not read but
+  !                    which is advected and used once the zone cools.
+  !   T <  T_eos_low : the progenitor abundances mapped onto the network species and
+  !                    rescaled to sum X = 1 (free n,p empty), with ye taken from the
+  !                    composition, ye = sum Z_i Y_i, as in the stellar-EOS regime.
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
      if (tk .ge. T_eos_low) then
@@ -173,6 +164,10 @@ subroutine map_profile(lprofile_name)
            write(*,*) rho(i)/rho_gf, tk, ye(i)
            stop "Aborting!"
         endif
+     else
+        Yion(nspec_net+1:,i) = 0.0d0
+        Yion(:,i) = Yion(:,i) / sum(aion*Yion(:,i))
+        ye(i) = sum(zion*Yion(:,i))
      endif
   enddo
 #endif

@@ -11,7 +11,7 @@ subroutine Step(dts)
 #ifdef HAVE_BURN
   use burn, only: burn_newton
   use nse, only: nse_solve
-  use composition, only: nspec_net, nspec
+  use composition, only: nspec_net, nspec, zion
 #endif
   implicit none
   
@@ -28,6 +28,8 @@ subroutine Step(dts)
 #ifdef HAVE_BURN
   real*8 e_step, T_kelvin
   integer nse_ierr
+  ! T >= T_eos_high: re-solve NSE only when |ye - sum Z_i Y_i| exceeds this
+  real*8, parameter :: nse_ye_tol = 1.0d-3
 #endif
 
   !M1 stuff
@@ -429,43 +431,61 @@ subroutine Step(dts)
  !BURN
  CALL GetThisTime(t1)
 #ifdef HAVE_BURN
-
-  ! Three temperature regimes:
-  !   T >= T_eos_high              : pure nuc_eos; composition unused, nothing to do
-  !   T_eos_low <= T < T_eos_high   : blend window; composition is the NSE solution
-  !   T < T_eos_low            : network regime; evolve composition, add energy
+  ! Composition by temperature regime (Cheong & Fryer 2026, Sec. 2.2.1):
+  !   T >= T_eos_high             : NSE.  The EOS is pure nuc_eos here and ignores Yion,
+  !                                 so the composition only has to stay Ye-consistent for
+  !                                 when the zone cools: re-solved when the advected ye
+  !                                 drifts from sum Z_i Y_i by more than nse_ye_tol.
+  !   T_eos_low <= T < T_eos_high : NSE at the local (rho,T,ye), every step (it feeds the
+  !                                 Helmholtz side of the blended EOS).
+  !   T < T_eos_low               : network; ye is overwritten with sum Z_i Y_i, so the
+  !                                 hydro ye follows the composition the stellar EOS uses.
+  ! do_burn = .false. freezes the composition (no NSE re-solve, no network).
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
-     if (T_kelvin .ge. T_eos_high) then
-        cycle
-     else if (T_kelvin .ge. T_eos_low) then
-        CALL GetThisTime(t2)
-        call nse_solve(rho(i) / rho_gf, T_kelvin, ye(i), Yion(:,i), nse_ierr)
-        CALL GetThisTime(t3)
-        timer_nse = timer_nse + (t3 - t2)
-        if (nse_ierr .ne. 0) then
-          write(*,*) "nse_solve not converged at zone", i
-          write(*,*) rho(i) / rho_gf, T_kelvin, ye(i)
-          stop "Aborting!"
+     if (T_kelvin .ge. T_eos_low) then
+        if (do_burn .and. (T_kelvin .lt. T_eos_high .or. &
+            abs(ye(i) - sum(zion*Yion(:,i))) .gt. nse_ye_tol)) then
+           CALL GetThisTime(t2)
+           call nse_solve(rho(i) / rho_gf, T_kelvin, ye(i), Yion(:,i), nse_ierr)
+           CALL GetThisTime(t3)
+           timer_nse = timer_nse + (t3 - t2)
+           if (nse_ierr .ne. 0) then
+              write(*,*) "nse_solve not converged at zone", i
+              write(*,*) rho(i) / rho_gf, T_kelvin, ye(i)
+              stop "Aborting!"
+           endif
         endif
      else
-        ! network regime: evolve the composition.  eps is NOT touched: it
-        ! already contains the composition's mass-excess energy (the e_offset
-        ! convention), so the burn's rest-mass release shows up automatically
-        ! as a lower offset -> higher thermal energy at fixed eps.  Adding
-        ! e_step here would double count it.  (e_step would only belong in
-        ! eps as a LOSS if the network had weak rates emitting neutrinos;
-        ! this one has none: enuc_weak is identically 0.)
-        ! Only the network species (slots 1..nspec_net) are advanced; any appended
-        ! free nucleons (n,p) are left frozen so Ye/=0.5 is carried through.
-        call burn_newton(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                         dts, e_step, burn_converged)
-        if (.not. burn_converged) then
-           write(*,*) i, "burn not converged!"
-           write(*,*) "rho,T:", rho(i) / rho_gf, T_kelvin
-           stop "Aborting!"
+        if (do_burn) then
+           ! network regime: evolve the composition.  eps is NOT touched: it
+           ! already contains the composition's mass-excess energy (the e_offset
+           ! convention), so the burn's rest-mass release shows up automatically
+           ! as a lower offset -> higher thermal energy at fixed eps.  Adding
+           ! e_step here would double count it.  (e_step would only belong in
+           ! eps as a LOSS if the network had weak rates emitting neutrinos;
+           ! this one has none: enuc_weak is identically 0.)
+           ! Only the network species (slots 1..nspec_net) are advanced; any
+           ! appended free nucleons (n,p) are passive.
+           ! The network works in CGS: rho [g/cc], T [K], dt [s] (dts is in code units).
+           call burn_newton(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
+                            dts / time_gf, e_step, burn_converged)
+           if (.not. burn_converged) then
+              write(*,*) i, "burn not converged!"
+              write(*,*) "rho,T:", rho(i) / rho_gf, T_kelvin
+              stop "Aborting!"
+           endif
         endif
+        ye(i) = sum(zion*Yion(:,i))
      endif
+  enddo
+
+  ! The loop above changed the primitive composition (and ye below T_eos_low).
+  ! Carry that into the conserved variables: M1 rebuilds the primitives from q
+  ! (con2prim in M1_conservativeupdate), which would otherwise undo it.
+  do i=ghosts1+1,n1-ghosts1
+     q(i,4) = q(i,1)*ye(i)
+     q(i,7:6+nspec) = q(i,1)*Yion(:,i)
   enddo
 #endif
  CALL GetThisTime(t4)

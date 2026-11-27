@@ -106,6 +106,10 @@ subroutine input_parser
 #ifdef HAVE_BURN
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
+     call get_logical_parameter('do_burn',do_burn)
+     call get_double_parameter('T_eos_low',T_eos_low)
+     call get_double_parameter('T_eos_high',T_eos_high)
+     if (T_eos_low .ge. T_eos_high) stop "input_parser: need T_eos_low < T_eos_high"
 #endif
   endif
   if(eoskey.eq.1) then

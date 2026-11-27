@@ -50,7 +50,7 @@ module composition
   real(8), allocatable, save :: nuclei_binding_energy(:), nuclei_mass_excess(:)
 
   public :: nspec, nspec_net, aion, zion, nuclei_binding_energy, nuclei_mass_excess
-  public :: composition_init, composition_set_free_nucleons
+  public :: composition_init
 
   ! Define a structure to hold the data
   type :: isotope
@@ -141,40 +141,6 @@ contains
           nuclei_binding_energy, nuclei_mass_excess, nspec)
 
   end subroutine composition_init
-
-  ! ---------------------------------------------------------------------------
-  ! Fill the appended free-nucleon slots (n,p) of a composition vector so the FULL
-  ! composition carries every baryon and reproduces the requested electron fraction:
-  !
-  !     sum_i Z_i Y_i = ye ,   sum_i A_i Y_i = 1 .
-  !
-  ! On entry Y(1:nspec_net) holds the network species (from the progenitor compo
-  ! file, which typically sums to < 1 in mass because the rest is free nucleons);
-  ! the network's charge is z_net = sum Z_i Y_i and its baryon (mass) fraction is
-  ! f_net = sum A_i Y_i.  The free nucleons (A=1, so Y=X) take up the remainder:
-  !     Y_p = ye - z_net ,   Y_n = (1 - f_net) - Y_p .
-  ! This is what lets an all-N=Z network represent Ye/=0.5 and gives the EOS a
-  ! physically complete composition (e.g. nucleon-dominated matter at high T,rho).
-  !
-  ! No-op when there are no appended nucleons (nspec == nspec_net, e.g. aprox19,
-  ! whose progenitor file already supplies n,p).  Tiny negatives from rounding (or
-  ! a network that already nearly fills the baryon budget at Ye/=0.5) are clamped.
-  subroutine composition_set_free_nucleons(Y, ye)
-    real(8), intent(inout) :: Y(nspec)   ! in: network slots filled; out: n,p set
-    real(8), intent(in)    :: ye
-    real(8) :: f_net, z_net, yp, yn
-
-    if (nspec == nspec_net) return       ! network already includes n,p
-
-    f_net = sum(aion(1:nspec_net) * Y(1:nspec_net))   ! network mass fraction
-    z_net = sum(zion(1:nspec_net) * Y(1:nspec_net))   ! network charge
-
-    yp = max(ye - z_net,          0.0d0)              ! free protons
-    yn = max(1.0d0 - f_net - yp,  0.0d0)              ! remaining baryons -> neutrons
-
-    Y(nspec_net+1) = yn                  ! neutron slot (see composition_init order)
-    Y(nspec_net+2) = yp                  ! proton  slot
-  end subroutine composition_set_free_nucleons
 
   subroutine Get_BE_and_ME_given_species(A, Z, BE, ME, nisos)
 

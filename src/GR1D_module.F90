@@ -396,9 +396,11 @@ module GR1D_module
   character*256 :: helm_table_name       !Helmholtz EOS table file (read at startup)
   real*8,allocatable,save :: Yion(:,:)   !molar abundances Y=X/A per species per zone, shape (nspec,n1)
   real*8,allocatable,save :: Yionp(:,:),Yionm(:,:)  !reconstructed +/- interface states, shape (nspec,n1)
-  real*8 :: T_eos_high = 5.8d9 !temperature above which we assume NSE
-  real*8 :: T_eos_low = 3.5d9 !temperature for the interpolation of EOSs
+  real*8 :: T_eos_high = 5.8d9 !K; T >= T_eos_high: nuc_eos only, NSE composition
+  real*8 :: T_eos_low = 5.0d9  !K; T <  T_eos_low : Helmholtz only, network composition
+                               !   (in between: linear blend of both EOSs, NSE composition)
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
+  logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
 #endif
 
   ! constants

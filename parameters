@@ -48,7 +48,9 @@ hybridgamma2		=	2.40d0		# hybrid gamma_th
 ####### BURN parameters #######
 helm_table_name   = "helm_table.dat"
 track_free_nucleons = 1		# track inert free n,p so NSE/composition can carry Ye/=0.5 (set 0 for networks that already include n,p, e.g. aprox19)
-eos_offset_rho    = 1.0d8	# transition density [g/cc] where the Helmholtz<->nuc_eos energy offset is matched
+do_burn           = 1		# 0 freezes the composition (advection only: no network, no NSE re-solve)
+T_eos_low         = 5.0d9	# [K] below: Helmholtz EOS + network composition
+T_eos_high        = 5.8d9	# [K] above: nuc_eos + NSE composition; in between: linear blend, NSE composition
 
 ####### Output parameters #######
 ntinfo			=	100		# stdout

@@ -3,11 +3,6 @@ MODULE wlHelmholtzEOS
   IMPLICIT NONE
   PRIVATE
   
-  ! set some parameters (potentially this could be changed? But why would you want to cahnge them?)
-  LOGICAL,  PARAMETER :: input_is_constant = .true.
-  REAL(8), PARAMETER :: ttol = 1.0d-8
-  REAL(8), PARAMETER :: dtol = 1.0d-8
-
   REAL(8), PARAMETER  :: pi        = 3.1415926535897932385d0 ! pi
   REAL(8), PARAMETER  :: avn       = 6.022141d+23  ! avogadro's number
   REAL(8), PARAMETER  :: rmu       = 1.0d0/avn     ! atomic mass unit
@@ -18,25 +13,6 @@ MODULE wlHelmholtzEOS
   REAL(8), PARAMETER  :: sigma_sb  = 5.670374419d-5 ! Stefan Bolzmann constant in csg [erg cm^{−2} s^{−1} K^{−4}]
   REAL(8), PARAMETER  :: kerg      = 1.380648792741d-16
   REAL(8), PARAMETER  :: qe        = 4.8032042712d-10 ! electron charge [statcoulomb]
-
-  INTEGER, PARAMETER :: max_newton = 100
-  INTEGER, PARAMETER :: eos_input_rt = 1  ! rho, T are inputs
-  INTEGER, PARAMETER :: eos_input_rh = 2  ! rho, h are inputs
-  INTEGER, PARAMETER :: eos_input_tp = 3  ! T, p are inputs
-  INTEGER, PARAMETER :: eos_input_rp = 4  ! rho, p are inputs
-  INTEGER, PARAMETER :: eos_input_re = 5  ! rho, e are inputs
-  INTEGER, PARAMETER :: eos_input_ps = 6  ! p, s are inputs
-  INTEGER, PARAMETER :: eos_input_ph = 7  ! p, h are inputs
-  INTEGER, PARAMETER :: eos_input_th = 8  ! T, h are inputs
-  
-  ! these are used to allow for a generic interface to the
-  ! root finding
-  INTEGER, PARAMETER :: itemp = 1
-  INTEGER, PARAMETER :: idens = 2
-  INTEGER, PARAMETER :: iener = 3
-  INTEGER, PARAMETER :: ienth = 4
-  INTEGER, PARAMETER :: ientr = 5
-  INTEGER, PARAMETER :: ipres = 6
 
   ! Physical constants
   REAL(8), PARAMETER :: asol    = 4.0d0 * sigma_sb / cvel
@@ -173,7 +149,6 @@ MODULE wlHelmholtzEOS
   LOGICAL, SAVE :: helm_table_loaded = .false.
 
   PUBLIC :: ReadHelmTable
-  PUBLIC :: eos_input_rt, eos_input_re
 
 CONTAINS
 
@@ -306,19 +281,20 @@ CONTAINS
 
   END SUBROUTINE ReadHelmTable
 
-  SUBROUTINE HelmEOS(input, HelmholtzState)
+  ! Helmholtz EOS at given (rho, T, abar, zbar) using the module-level table.
+  SUBROUTINE HelmEOS(HelmholtzState)
 
-    INTEGER, INTENT(IN) :: input
     TYPE (HelmholtzStateType), INTENT(INOUT) :: HelmholtzState
-    
-    call FullHelmEOS(input, eos_helm_table, HelmholtzState)
+
+    call FullHelmEOS(eos_helm_table, HelmholtzState)
 
   END SUBROUTINE HelmEOS
 
-  SUBROUTINE FullHelmEOS(input, HelmTable, HelmholtzState)
+  ! Evaluate the Helmholtz EOS at the state's (rho, T, abar, zbar).  The energy
+  ! returned includes the state's e_offset.
+  SUBROUTINE FullHelmEOS(HelmTable, HelmholtzState)
     
     !..input arguments
-    INTEGER, INTENT(IN) :: input
     TYPE(HelmTableType), INTENT(IN) :: HelmTable
     TYPE (HelmholtzStateType), INTENT(INOUT) :: HelmholtzState
     
@@ -358,13 +334,6 @@ CONTAINS
                 cs_row
                 
     !..declare local variables
-    
-    logical :: single_iter, double_iter, converged
-    INTEGER :: var, dvar, var1, var2, iter
-    REAL(8) :: v_want
-    REAL(8) :: v1_want, v2_want
-    REAL(8) :: xnew, xtol, dvdx, smallx, highx, error, v
-    REAL(8) :: v1, v2, dv1dt, dv1dr, dv2dt,dv2dr, delr, error1, error2, told, rold, tnew, rnew, v1i, v2i
     
     REAL(8) :: x,y,z,zz,zzi,deni,tempi,xni,dxnidd,dxnida, &
     dpepdt,dpepdd,deepdt,deepdd,dsepdd,dsepdt, &
@@ -418,68 +387,6 @@ CONTAINS
     zbar_row = HelmholtzState % zbar
     ye_row   = HelmholtzState % ye
     
-    ! Initial setup for iterations
-    
-    single_iter = .false.
-    double_iter = .false.
-    
-    IF (input .eq. eos_input_rt) THEN
-      
-      ! Nothing to DO here.
-    
-    ELSEIF (input .eq. eos_input_rh) THEN
-      
-      single_iter = .true.
-      v_want = HelmholtzState % h
-      var  = ienth
-      dvar = itemp
-    
-    ELSEIF (input .eq. eos_input_tp) THEN
-      
-      single_iter = .true.
-      v_want = HelmholtzState % p
-      var  = ipres
-      dvar = idens
-    
-    ELSEIF (input .eq. eos_input_rp) THEN
-      
-      single_iter = .true.
-      v_want = HelmholtzState % p
-      var  = ipres
-      dvar = itemp
-    
-    ELSEIF (input .eq. eos_input_re) THEN
-      
-      single_iter = .true.
-      v_want = HelmholtzState % e - HelmholtzState % e_offset
-      var  = iener
-      dvar = itemp
-    
-    ELSEIF (input .eq. eos_input_ps) THEN
-      
-      double_iter = .true.
-      v1_want = HelmholtzState % p
-      v2_want = HelmholtzState % s
-      var1 = ipres
-      var2 = ientr
-    
-    ELSEIF (input .eq. eos_input_ph) THEN
-      
-      double_iter = .true.
-      v1_want = HelmholtzState % p
-      v2_want = HelmholtzState % h
-      var1 = ipres
-      var2 = ienth
-    
-    ELSEIF (input .eq. eos_input_th) THEN
-      
-      single_iter = .true.
-      v_want = HelmholtzState % h
-      var  = ienth
-      dvar = idens
-      
-    ENDIF
-    
     ptot_row = 0.0d0
     dpt_row = 0.0d0
     dpd_row = 0.0d0
@@ -516,743 +423,533 @@ CONTAINS
     cs_row = 0.0d0
     gam1_row = 0.0d0
     
-    converged = .false.
+    temp  = temp_row
+    den   =  den_row
+    abar  = abar_row
+    zbar  = zbar_row
     
-    IF (input .eq. eos_input_rt) converged = .true.
+    ytot1 = 1.0d0 / abar
+    ye    = ye_row
+    din   = ye * den
     
-    DO iter = 1, max_newton
+    !..initialize
+    deni    = 1.0d0/den
+    tempi   = 1.0d0/temp
+    kt      = kerg * temp
+    ktinv   = 1.0d0/kt
+    
+    !..radiation section:
+    prad    = asoli3 * temp * temp * temp * temp
+    dpraddd = 0.0d0
+    dpraddt = 4.0d0 * prad*tempi
+    
+    erad    = 3.0d0 * prad*deni
+    deraddd = -erad*deni
+    deraddt = 3.0d0 * dpraddt*deni
+    
+    srad    = (prad*deni + erad)*tempi
+    dsraddd = (dpraddd*deni - prad*deni*deni + deraddd)*tempi
+    dsraddt = (dpraddt*deni + deraddt - srad)*tempi
+    
+    !..ion section:
+    xni     = avn * ytot1 * den
+    dxnidd  = avn * ytot1
+    dxnida  = -xni * ytot1
+    
+    pion    = xni * kt
+    dpiondd = dxnidd * kt
+    dpiondt = xni * kerg
+    
+    eion    = 1.5d0 * pion*deni
+    deiondd = (1.5d0 * dpiondd - eion)*deni
+    deiondt = 1.5d0 * dpiondt*deni
+    
+    x       = abar*abar*SQRT(abar) * deni/avn
+    s       = sioncon * temp
+    z       = x * s * SQRT(s)
+    y       = LOG(z)
+    sion    = (pion*deni + eion)*tempi + kergavo * ytot1 * y
+    dsiondd = (dpiondd*deni - pion*deni*deni + deiondd)*tempi &
+    - kergavo * deni * ytot1
+    dsiondt = (dpiondt*deni + deiondt)*tempi -  &
+    (pion*deni + eion) * tempi*tempi  &
+    + 1.5d0 * kergavo * tempi*ytot1
+    x       = avn*kerg/abar
       
-      temp  = temp_row
-      den   =  den_row
-      abar  = abar_row
-      zbar  = zbar_row
-      
-      ytot1 = 1.0d0 / abar
-      ye    = ye_row
-      din   = ye * den
-      
-      !..initialize
-      deni    = 1.0d0/den
-      tempi   = 1.0d0/temp
-      kt      = kerg * temp
-      ktinv   = 1.0d0/kt
-      
-      !..radiation section:
-      prad    = asoli3 * temp * temp * temp * temp
-      dpraddd = 0.0d0
-      dpraddt = 4.0d0 * prad*tempi
-      
-      erad    = 3.0d0 * prad*deni
-      deraddd = -erad*deni
-      deraddt = 3.0d0 * dpraddt*deni
-      
-      srad    = (prad*deni + erad)*tempi
-      dsraddd = (dpraddd*deni - prad*deni*deni + deraddd)*tempi
-      dsraddt = (dpraddt*deni + deraddt - srad)*tempi
-      
-      !..ion section:
-      xni     = avn * ytot1 * den
-      dxnidd  = avn * ytot1
-      dxnida  = -xni * ytot1
-      
-      pion    = xni * kt
-      dpiondd = dxnidd * kt
-      dpiondt = xni * kerg
-      
-      eion    = 1.5d0 * pion*deni
-      deiondd = (1.5d0 * dpiondd - eion)*deni
-      deiondt = 1.5d0 * dpiondt*deni
-      
-      x       = abar*abar*SQRT(abar) * deni/avn
-      s       = sioncon * temp
-      z       = x * s * SQRT(s)
-      y       = LOG(z)
-      sion    = (pion*deni + eion)*tempi + kergavo * ytot1 * y
-      dsiondd = (dpiondd*deni - pion*deni*deni + deiondd)*tempi &
-      - kergavo * deni * ytot1
-      dsiondt = (dpiondt*deni + deiondt)*tempi -  &
-      (pion*deni + eion) * tempi*tempi  &
-      + 1.5d0 * kergavo * tempi*ytot1
-      x       = avn*kerg/abar
-        
-      !..electron-positron section:
-      !..assume complete ionization
-      xnem    = xni * zbar
-      
-      !..enter the table with ye*den
-      din = ye*den
-            
-      !..hash locate this temperature and density
-      jat = int((log10(temp) - LOG10(smallt))*tstpi) + 1
-      jat = MAX(1,MIN(jat,HelmTable % nPointsTemp-1))
-      iat = int((log10(din) - LOG10(smalld))*dstpi) + 1
-      iat = MAX(1,MIN(iat,HelmTable % nPointsDen-1))
-            
-      fi(:) = 0.0d0
-      !..access the table locations only once
-      fi(1)  = HelmTable % f(iat,jat)
-      fi(2)  = HelmTable % f(iat+1,jat)
-      fi(3)  = HelmTable % f(iat,jat+1)
-      fi(4)  = HelmTable % f(iat+1,jat+1)
-      fi(5)  = HelmTable % ft(iat,jat)
-      fi(6)  = HelmTable % ft(iat+1,jat)
-      fi(7)  = HelmTable % ft(iat,jat+1)
-      fi(8)  = HelmTable % ft(iat+1,jat+1)
-      fi(9)  = HelmTable % ftt(iat,jat)
-      fi(10) = HelmTable % ftt(iat+1,jat)
-      fi(11) = HelmTable % ftt(iat,jat+1)
-      fi(12) = HelmTable % ftt(iat+1,jat+1)
-      fi(13) = HelmTable % fd(iat,jat)
-      fi(14) = HelmTable % fd(iat+1,jat)
-      fi(15) = HelmTable % fd(iat,jat+1)
-      fi(16) = HelmTable % fd(iat+1,jat+1)
-      fi(17) = HelmTable % fdd(iat,jat)
-      fi(18) = HelmTable % fdd(iat+1,jat)
-      fi(19) = HelmTable % fdd(iat,jat+1)
-      fi(20) = HelmTable % fdd(iat+1,jat+1)
-      fi(21) = HelmTable % fdt(iat,jat)
-      fi(22) = HelmTable % fdt(iat+1,jat)
-      fi(23) = HelmTable % fdt(iat,jat+1)
-      fi(24) = HelmTable % fdt(iat+1,jat+1)
-      fi(25) = HelmTable % fddt(iat,jat)
-      fi(26) = HelmTable % fddt(iat+1,jat)
-      fi(27) = HelmTable % fddt(iat,jat+1)
-      fi(28) = HelmTable % fddt(iat+1,jat+1)
-      fi(29) = HelmTable % fdtt(iat,jat)
-      fi(30) = HelmTable % fdtt(iat+1,jat)
-      fi(31) = HelmTable % fdtt(iat,jat+1)
-      fi(32) = HelmTable % fdtt(iat+1,jat+1)
-      fi(33) = HelmTable % fddtt(iat,jat)
-      fi(34) = HelmTable % fddtt(iat+1,jat)
-      fi(35) = HelmTable % fddtt(iat,jat+1)
-      fi(36) = HelmTable % fddtt(iat+1,jat+1)
-      
-      !..various differences
-      xt  = MAX( (temp - HelmTable % t(jat))*HelmTable % dti(jat), 0.0d0)
-      xd  = MAX( (din - HelmTable % d(iat))*HelmTable % ddi(iat), 0.0d0)
-      mxt = 1.0d0 - xt
-      mxd = 1.0d0 - xd
-            
-      !..the six density and six temperature basis functions
-      si0t =   psi0(xt)
-      si1t =   psi1(xt)*HelmTable % dt(jat)
-      si2t =   psi2(xt)*HelmTable % dt2(jat)
-      
-      si0mt =  psi0(mxt)
-      si1mt = -psi1(mxt)*HelmTable % dt(jat)
-      si2mt =  psi2(mxt)*HelmTable % dt2(jat)
-      
-      si0d =   psi0(xd)
-      si1d =   psi1(xd)*HelmTable % dd(iat)
-      si2d =   psi2(xd)*HelmTable % dd2(iat)
-      
-      si0md =  psi0(mxd)
-      si1md = -psi1(mxd)*HelmTable % dd(iat)
-      si2md =  psi2(mxd)*HelmTable % dd2(iat)
-      
-      !..derivatives of the weight functions
-      dsi0t =   dpsi0(xt)*HelmTable % dti(jat)
-      dsi1t =   dpsi1(xt)
-      dsi2t =   dpsi2(xt)*HelmTable % dt(jat)
-      
-      dsi0mt = -dpsi0(mxt)*HelmTable % dti(jat)
-      dsi1mt =  dpsi1(mxt)
-      dsi2mt = -dpsi2(mxt)*HelmTable % dt(jat)
-      
-      dsi0d =   dpsi0(xd)*HelmTable % ddi(iat)
-      dsi1d =   dpsi1(xd)
-      dsi2d =   dpsi2(xd)*HelmTable % dd(iat)
-      
-      dsi0md = -dpsi0(mxd)*HelmTable % ddi(iat)
-      dsi1md =  dpsi1(mxd)
-      dsi2md = -dpsi2(mxd)*HelmTable % dd(iat)
-      
-      !..second derivatives of the weight functions
-      ddsi0t =   ddpsi0(xt)*HelmTable % dt2i(jat)
-      ddsi1t =   ddpsi1(xt)*HelmTable % dti(jat)
-      ddsi2t =   ddpsi2(xt)
-      
-      ddsi0mt =  ddpsi0(mxt)*HelmTable % dt2i(jat)
-      ddsi1mt = -ddpsi1(mxt)*HelmTable % dti(jat)
-      ddsi2mt =  ddpsi2(mxt)
-      
-      !     ddsi0d =   ddpsi0(xd)*dd2i(iat)
-      !     ddsi1d =   ddpsi1(xd)*HelmTable % ddi(iat)
-      !     ddsi2d =   ddpsi2(xd)
-      
-      !     ddsi0md =  ddpsi0(mxd)*dd2i(iat)
-      !     ddsi1md = -ddpsi1(mxd)*HelmTable % ddi(iat)
-      !     ddsi2md =  ddpsi2(mxd)
-      
-      !..the free energy
-      free  = h5( fi, &
-        si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-        si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-      !..derivative with respect to density
-      df_d  = h5( fi, &
-        si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-        dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
-
-      !..derivative with respect to temperature
-      df_t = h5( fi, &
-        dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
-        si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-      !..derivative with respect to density**2
-      !     df_dd = h5( &
-      !               si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
-      !               ddsi0d, ddsi1d, ddsi2d, ddsi0md, ddsi1md, ddsi2md)
-
-      !..derivative with respect to temperature**2
-      df_tt = h5( fi, &
-        ddsi0t, ddsi1t, ddsi2t, ddsi0mt, ddsi1mt, ddsi2mt, &
-        si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
-
-      !..derivative with respect to temperature and density
-      df_dt = h5( fi, &
-        dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
-        dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
-      
-      !..now get the pressure derivative with density, chemical potential, and
-      !..electron positron number densities
-      !..get the interpolation weight functions
-      si0t   =  xpsi0(xt)
-      si1t   =  xpsi1(xt)*HelmTable % dt(jat)
-      
-      si0mt  =  xpsi0(mxt)
-      si1mt  =  -xpsi1(mxt)*HelmTable % dt(jat)
-      
-      si0d   =  xpsi0(xd)
-      si1d   =  xpsi1(xd)*HelmTable % dd(iat)
-      
-      si0md  =  xpsi0(mxd)
-      si1md  =  -xpsi1(mxd)*HelmTable % dd(iat)
-      
-      !..derivatives of weight functions
-      dsi0t  = xdpsi0(xt)*HelmTable % dti(jat)
-      dsi1t  = xdpsi1(xt)
-      
-      dsi0mt = -xdpsi0(mxt)*HelmTable % dti(jat)
-      dsi1mt = xdpsi1(mxt)
-      
-      dsi0d  = xdpsi0(xd)*HelmTable % ddi(iat)
-      dsi1d  = xdpsi1(xd)
-      
-      dsi0md = -xdpsi0(mxd)*HelmTable % ddi(iat)
-      dsi1md = xdpsi1(mxd)
-      
-      !..look in the pressure derivative only once
-      fi(1)  = HelmTable % dpdf(iat,jat)
-      fi(2)  = HelmTable % dpdf(iat+1,jat)
-      fi(3)  = HelmTable % dpdf(iat,jat+1)
-      fi(4)  = HelmTable % dpdf(iat+1,jat+1)
-      fi(5)  = HelmTable % dpdft(iat,jat)
-      fi(6)  = HelmTable % dpdft(iat+1,jat)
-      fi(7)  = HelmTable % dpdft(iat,jat+1)
-      fi(8)  = HelmTable % dpdft(iat+1,jat+1)
-      fi(9)  = HelmTable % dpdfd(iat,jat)
-      fi(10) = HelmTable % dpdfd(iat+1,jat)
-      fi(11) = HelmTable % dpdfd(iat,jat+1)
-      fi(12) = HelmTable % dpdfd(iat+1,jat+1)
-      fi(13) = HelmTable % dpdfdt(iat,jat)
-      fi(14) = HelmTable % dpdfdt(iat+1,jat)
-      fi(15) = HelmTable % dpdfdt(iat,jat+1)
-      fi(16) = HelmTable % dpdfdt(iat+1,jat+1)
-      
-      !..pressure derivative with density
-      dpepdd  = h3(   fi, &
-      si0t,   si1t,   si0mt,   si1mt, &
-      si0d,   si1d,   si0md,   si1md)
-      dpepdd  = MAX(ye * dpepdd,0.0d0)
-      
-      !..look in the electron chemical potential table only once
-      fi(1)  = HelmTable % ef(iat,jat)
-      fi(2)  = HelmTable % ef(iat+1,jat)
-      fi(3)  = HelmTable % ef(iat,jat+1)
-      fi(4)  = HelmTable % ef(iat+1,jat+1)
-      fi(5)  = HelmTable % eft(iat,jat)
-      fi(6)  = HelmTable % eft(iat+1,jat)
-      fi(7)  = HelmTable % eft(iat,jat+1)
-      fi(8)  = HelmTable % eft(iat+1,jat+1)
-      fi(9)  = HelmTable % efd(iat,jat)
-      fi(10) = HelmTable % efd(iat+1,jat)
-      fi(11) = HelmTable % efd(iat,jat+1)
-      fi(12) = HelmTable % efd(iat+1,jat+1)
-      fi(13) = HelmTable % efdt(iat,jat)
-      fi(14) = HelmTable % efdt(iat+1,jat)
-      fi(15) = HelmTable % efdt(iat,jat+1)
-      fi(16) = HelmTable % efdt(iat+1,jat+1)
-      
-      !..electron chemical potential etaele
-      etaele  = h3( fi, &
-      si0t,   si1t,   si0mt,   si1mt, &
-      si0d,   si1d,   si0md,   si1md)
-      
-      !..derivative with respect to density
-      x       = h3( fi, &
-      si0t,   si1t,   si0mt,   si1mt, &
-      dsi0d,  dsi1d,  dsi0md,  dsi1md)
-      detadd  = ye * x
-      
-      !..derivative with respect to temperature
-      detadt  = h3( fi, &
-      dsi0t,  dsi1t,  dsi0mt,  dsi1mt, &
-      si0d,   si1d,   si0md,   si1md)
-      
-      
-      !..look in the number density table only once
-      fi(1)  = HelmTable % xf(iat,jat)
-      fi(2)  = HelmTable % xf(iat+1,jat)
-      fi(3)  = HelmTable % xf(iat,jat+1)
-      fi(4)  = HelmTable % xf(iat+1,jat+1)
-      fi(5)  = HelmTable % xft(iat,jat)
-      fi(6)  = HelmTable % xft(iat+1,jat)
-      fi(7)  = HelmTable % xft(iat,jat+1)
-      fi(8)  = HelmTable % xft(iat+1,jat+1)
-      fi(9)  = HelmTable % xfd(iat,jat)
-      fi(10) = HelmTable % xfd(iat+1,jat)
-      fi(11) = HelmTable % xfd(iat,jat+1)
-      fi(12) = HelmTable % xfd(iat+1,jat+1)
-      fi(13) = HelmTable % xfdt(iat,jat)
-      fi(14) = HelmTable % xfdt(iat+1,jat)
-      fi(15) = HelmTable % xfdt(iat,jat+1)
-      fi(16) = HelmTable % xfdt(iat+1,jat+1)
-      
-      !..electron + positron number densities
-      xnefer   = h3( fi, &
-      si0t,   si1t,   si0mt,   si1mt, &
-      si0d,   si1d,   si0md,   si1md)
-      
-      !..derivative with respect to density
-      x        = h3( fi, &
-      si0t,   si1t,   si0mt,   si1mt, &
-      dsi0d,  dsi1d,  dsi0md,  dsi1md)
-      x = MAX(x,0.0d0)
-      dxnedd   = ye * x
-      
-      !..derivative with respect to temperature
-      dxnedt   = h3( fi, &
-      dsi0t,  dsi1t,  dsi0mt,  dsi1mt, &
-      si0d,   si1d,   si0md,   si1md)
-      
-      !..the desired electron-positron thermodynamic quantities
-      
-      !..dpepdd at high temperatures and low densities is below the
-      !..floating point limit of the subtraction of two large terms.
-      !..since dpresdd doesn't enter the maxwell relations at all, use the
-      !..bicubic interpolation done above instead of this one
-      x       = din * din
-      pele    = x * df_d
-      dpepdt  = x * df_dt
-      !     dpepdd  = ye * (x * df_dd + 2.0d0 * din * df_d)
-      s       = dpepdd/ye - 2.0d0 * din * df_d
-      
-      x       = ye * ye
-      sele    = -df_t * ye
-      dsepdt  = -df_tt * ye
-      dsepdd  = -df_dt * x
-      
-      eele    = ye*free + temp * sele
-      deepdt  = temp * dsepdt
-      deepdd  = x * df_d + temp * dsepdd
-      
-      !..coulomb section:
-      !..initialize
-      pcoul    = 0.0d0
-      dpcouldd = 0.0d0
-      dpcouldt = 0.0d0
-      dpcoulda = 0.0d0
-      dpcouldz = 0.0d0
-      ecoul    = 0.0d0
-      decouldd = 0.0d0
-      decouldt = 0.0d0
-      decoulda = 0.0d0
-      decouldz = 0.0d0
-      scoul    = 0.0d0
-      dscouldd = 0.0d0
-      dscouldt = 0.0d0
-      dscoulda = 0.0d0
-      dscouldz = 0.0d0
-      
-      !..uniform background corrections only
-      !..from yakovlev & shalybkov 1989
-      !..lami is the average ion seperation
-      !..plasg is the plasma coupling PARAMETER
-      z        = forth * pi
-      s        = z * xni
-      dsdd     = z * dxnidd
-      dsda     = z * dxnida
-      
-      lami     = 1.0d0/s**onethird
-      inv_lami = 1.0d0/lami
-      z        = -onethird * lami
-      lamidd   = z * dsdd/s
-      lamida   = z * dsda/s
-      
-      plasg    = zbar*zbar*esqu*ktinv*inv_lami
-      z        = -plasg * inv_lami
-      plasgdd  = z * lamidd
-      plasgda  = z * lamida
-      plasgdt  = -plasg*ktinv * kerg
-      plasgdz  = 2.0d0 * plasg/zbar
-      
-      !...yakovlev & shalybkov 1989 equations 82, 85, 86, 87
-      IF (plasg .ge. 1.0D0) THEN
-        x        = plasg**(0.25d0)
-        y        = avn * ytot1 * kerg
-        ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
-        pcoul    = onethird * den * ecoul
-        scoul    = -y * (3.0d0*b1*x - 5.0d0*c1/x &
-        + d1 * (LOG(plasg) - 1.0d0) - e1)
-        
-        y        = avn*ytot1*kt*(a1 + 0.25d0/plasg*(b1*x - c1/x))
-        decouldd = y * plasgdd
-        decouldt = y * plasgdt + ecoul/temp
-        decoulda = y * plasgda - ecoul/abar
-        decouldz = y * plasgdz
-        
-        y        = onethird * den
-        dpcouldd = onethird * ecoul + y*decouldd
-        dpcouldt = y * decouldt
-        dpcoulda = y * decoulda
-        dpcouldz = y * decouldz
-        
-        y        = -avn*kerg/(abar*plasg)* &
-        (0.75d0*b1*x+1.25d0*c1/x+d1)
-        dscouldd = y * plasgdd
-        dscouldt = y * plasgdt
-        dscoulda = y * plasgda - scoul/abar
-        dscouldz = y * plasgdz
-        
-      !...yakovlev & shalybkov 1989 equations 102, 103, 104
-      ELSE IF (plasg .lt. 1.0D0) THEN
-        x        = plasg*SQRT(plasg)
-        y        = plasg**b2
-        z        = c2 * x - onethird * a2 * y
-        pcoul    = -pion * z
-        ecoul    = 3.0d0 * pcoul/den
-        scoul    = -avn/abar*kerg*(c2*x -a2*(b2-1.0d0)/b2*y)
-        
-        s        = 1.5d0*c2*x/plasg - onethird*a2*b2*y/plasg
-        dpcouldd = -dpiondd*z - pion*s*plasgdd
-        dpcouldt = -dpiondt*z - pion*s*plasgdt
-        
-        s        = 3.0d0/den
-        decouldd = s * dpcouldd - ecoul/den
-        decouldt = s * dpcouldt
-        decoulda = s * dpcoulda
-        decouldz = s * dpcouldz
-        
-        s        = -avn*kerg/(abar*plasg)* &
-        (1.5d0*c2*x-a2*(b2-1.0d0)*y)
-        dscouldd = s * plasgdd
-        dscouldt = s * plasgdt
-        dscoulda = s * plasgda - scoul/abar
-        dscouldz = s * plasgdz
-      
-        p_temp = prad + pion + pele + pcoul
-        e_temp = erad + eion + eele + ecoul
-        
-        ! Disable Coulomb corrections IF they cause
-        ! the energy or pressure to go negative.        
-        IF (p_temp .le. 0.0d0 .or. e_temp .le. 0.0d0) THEN
+    !..electron-positron section:
+    !..assume complete ionization
+    xnem    = xni * zbar
+    
+    !..enter the table with ye*den
+    din = ye*den
           
-          pcoul    = 0.0d0
-          dpcouldd = 0.0d0
-          dpcouldt = 0.0d0
-          dpcoulda = 0.0d0
-          dpcouldz = 0.0d0
-          ecoul    = 0.0d0
-          decouldd = 0.0d0
-          decouldt = 0.0d0
-          decoulda = 0.0d0
-          decouldz = 0.0d0
-          scoul    = 0.0d0
-          dscouldd = 0.0d0
-          dscouldt = 0.0d0
-          dscoulda = 0.0d0
-          dscouldz = 0.0d0
+    !..hash locate this temperature and density
+    jat = int((log10(temp) - LOG10(smallt))*tstpi) + 1
+    jat = MAX(1,MIN(jat,HelmTable % nPointsTemp-1))
+    iat = int((log10(din) - LOG10(smalld))*dstpi) + 1
+    iat = MAX(1,MIN(iat,HelmTable % nPointsDen-1))
           
-        END IF
+    fi(:) = 0.0d0
+    !..access the table locations only once
+    fi(1)  = HelmTable % f(iat,jat)
+    fi(2)  = HelmTable % f(iat+1,jat)
+    fi(3)  = HelmTable % f(iat,jat+1)
+    fi(4)  = HelmTable % f(iat+1,jat+1)
+    fi(5)  = HelmTable % ft(iat,jat)
+    fi(6)  = HelmTable % ft(iat+1,jat)
+    fi(7)  = HelmTable % ft(iat,jat+1)
+    fi(8)  = HelmTable % ft(iat+1,jat+1)
+    fi(9)  = HelmTable % ftt(iat,jat)
+    fi(10) = HelmTable % ftt(iat+1,jat)
+    fi(11) = HelmTable % ftt(iat,jat+1)
+    fi(12) = HelmTable % ftt(iat+1,jat+1)
+    fi(13) = HelmTable % fd(iat,jat)
+    fi(14) = HelmTable % fd(iat+1,jat)
+    fi(15) = HelmTable % fd(iat,jat+1)
+    fi(16) = HelmTable % fd(iat+1,jat+1)
+    fi(17) = HelmTable % fdd(iat,jat)
+    fi(18) = HelmTable % fdd(iat+1,jat)
+    fi(19) = HelmTable % fdd(iat,jat+1)
+    fi(20) = HelmTable % fdd(iat+1,jat+1)
+    fi(21) = HelmTable % fdt(iat,jat)
+    fi(22) = HelmTable % fdt(iat+1,jat)
+    fi(23) = HelmTable % fdt(iat,jat+1)
+    fi(24) = HelmTable % fdt(iat+1,jat+1)
+    fi(25) = HelmTable % fddt(iat,jat)
+    fi(26) = HelmTable % fddt(iat+1,jat)
+    fi(27) = HelmTable % fddt(iat,jat+1)
+    fi(28) = HelmTable % fddt(iat+1,jat+1)
+    fi(29) = HelmTable % fdtt(iat,jat)
+    fi(30) = HelmTable % fdtt(iat+1,jat)
+    fi(31) = HelmTable % fdtt(iat,jat+1)
+    fi(32) = HelmTable % fdtt(iat+1,jat+1)
+    fi(33) = HelmTable % fddtt(iat,jat)
+    fi(34) = HelmTable % fddtt(iat+1,jat)
+    fi(35) = HelmTable % fddtt(iat,jat+1)
+    fi(36) = HelmTable % fddtt(iat+1,jat+1)
+    
+    !..various differences
+    xt  = MAX( (temp - HelmTable % t(jat))*HelmTable % dti(jat), 0.0d0)
+    xd  = MAX( (din - HelmTable % d(iat))*HelmTable % ddi(iat), 0.0d0)
+    mxt = 1.0d0 - xt
+    mxd = 1.0d0 - xd
+          
+    !..the six density and six temperature basis functions
+    si0t =   psi0(xt)
+    si1t =   psi1(xt)*HelmTable % dt(jat)
+    si2t =   psi2(xt)*HelmTable % dt2(jat)
+    
+    si0mt =  psi0(mxt)
+    si1mt = -psi1(mxt)*HelmTable % dt(jat)
+    si2mt =  psi2(mxt)*HelmTable % dt2(jat)
+    
+    si0d =   psi0(xd)
+    si1d =   psi1(xd)*HelmTable % dd(iat)
+    si2d =   psi2(xd)*HelmTable % dd2(iat)
+    
+    si0md =  psi0(mxd)
+    si1md = -psi1(mxd)*HelmTable % dd(iat)
+    si2md =  psi2(mxd)*HelmTable % dd2(iat)
+    
+    !..derivatives of the weight functions
+    dsi0t =   dpsi0(xt)*HelmTable % dti(jat)
+    dsi1t =   dpsi1(xt)
+    dsi2t =   dpsi2(xt)*HelmTable % dt(jat)
+    
+    dsi0mt = -dpsi0(mxt)*HelmTable % dti(jat)
+    dsi1mt =  dpsi1(mxt)
+    dsi2mt = -dpsi2(mxt)*HelmTable % dt(jat)
+    
+    dsi0d =   dpsi0(xd)*HelmTable % ddi(iat)
+    dsi1d =   dpsi1(xd)
+    dsi2d =   dpsi2(xd)*HelmTable % dd(iat)
+    
+    dsi0md = -dpsi0(mxd)*HelmTable % ddi(iat)
+    dsi1md =  dpsi1(mxd)
+    dsi2md = -dpsi2(mxd)*HelmTable % dd(iat)
+    
+    !..second derivatives of the weight functions
+    ddsi0t =   ddpsi0(xt)*HelmTable % dt2i(jat)
+    ddsi1t =   ddpsi1(xt)*HelmTable % dti(jat)
+    ddsi2t =   ddpsi2(xt)
+    
+    ddsi0mt =  ddpsi0(mxt)*HelmTable % dt2i(jat)
+    ddsi1mt = -ddpsi1(mxt)*HelmTable % dti(jat)
+    ddsi2mt =  ddpsi2(mxt)
+    
+    !     ddsi0d =   ddpsi0(xd)*dd2i(iat)
+    !     ddsi1d =   ddpsi1(xd)*HelmTable % ddi(iat)
+    !     ddsi2d =   ddpsi2(xd)
+    
+    !     ddsi0md =  ddpsi0(mxd)*dd2i(iat)
+    !     ddsi1md = -ddpsi1(mxd)*HelmTable % ddi(iat)
+    !     ddsi2md =  ddpsi2(mxd)
+    
+    !..the free energy
+    free  = h5( fi, &
+      si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
+      si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
+
+    !..derivative with respect to density
+    df_d  = h5( fi, &
+      si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
+      dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
+
+    !..derivative with respect to temperature
+    df_t = h5( fi, &
+      dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
+      si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
+
+    !..derivative with respect to density**2
+    !     df_dd = h5( &
+    !               si0t,   si1t,   si2t,   si0mt,   si1mt,   si2mt, &
+    !               ddsi0d, ddsi1d, ddsi2d, ddsi0md, ddsi1md, ddsi2md)
+
+    !..derivative with respect to temperature**2
+    df_tt = h5( fi, &
+      ddsi0t, ddsi1t, ddsi2t, ddsi0mt, ddsi1mt, ddsi2mt, &
+      si0d,   si1d,   si2d,   si0md,   si1md,   si2md)
+
+    !..derivative with respect to temperature and density
+    df_dt = h5( fi, &
+      dsi0t,  dsi1t,  dsi2t,  dsi0mt,  dsi1mt,  dsi2mt, &
+      dsi0d,  dsi1d,  dsi2d,  dsi0md,  dsi1md,  dsi2md)
+    
+    !..now get the pressure derivative with density, chemical potential, and
+    !..electron positron number densities
+    !..get the interpolation weight functions
+    si0t   =  xpsi0(xt)
+    si1t   =  xpsi1(xt)*HelmTable % dt(jat)
+    
+    si0mt  =  xpsi0(mxt)
+    si1mt  =  -xpsi1(mxt)*HelmTable % dt(jat)
+    
+    si0d   =  xpsi0(xd)
+    si1d   =  xpsi1(xd)*HelmTable % dd(iat)
+    
+    si0md  =  xpsi0(mxd)
+    si1md  =  -xpsi1(mxd)*HelmTable % dd(iat)
+    
+    !..derivatives of weight functions
+    dsi0t  = xdpsi0(xt)*HelmTable % dti(jat)
+    dsi1t  = xdpsi1(xt)
+    
+    dsi0mt = -xdpsi0(mxt)*HelmTable % dti(jat)
+    dsi1mt = xdpsi1(mxt)
+    
+    dsi0d  = xdpsi0(xd)*HelmTable % ddi(iat)
+    dsi1d  = xdpsi1(xd)
+    
+    dsi0md = -xdpsi0(mxd)*HelmTable % ddi(iat)
+    dsi1md = xdpsi1(mxd)
+    
+    !..look in the pressure derivative only once
+    fi(1)  = HelmTable % dpdf(iat,jat)
+    fi(2)  = HelmTable % dpdf(iat+1,jat)
+    fi(3)  = HelmTable % dpdf(iat,jat+1)
+    fi(4)  = HelmTable % dpdf(iat+1,jat+1)
+    fi(5)  = HelmTable % dpdft(iat,jat)
+    fi(6)  = HelmTable % dpdft(iat+1,jat)
+    fi(7)  = HelmTable % dpdft(iat,jat+1)
+    fi(8)  = HelmTable % dpdft(iat+1,jat+1)
+    fi(9)  = HelmTable % dpdfd(iat,jat)
+    fi(10) = HelmTable % dpdfd(iat+1,jat)
+    fi(11) = HelmTable % dpdfd(iat,jat+1)
+    fi(12) = HelmTable % dpdfd(iat+1,jat+1)
+    fi(13) = HelmTable % dpdfdt(iat,jat)
+    fi(14) = HelmTable % dpdfdt(iat+1,jat)
+    fi(15) = HelmTable % dpdfdt(iat,jat+1)
+    fi(16) = HelmTable % dpdfdt(iat+1,jat+1)
+    
+    !..pressure derivative with density
+    dpepdd  = h3(   fi, &
+    si0t,   si1t,   si0mt,   si1mt, &
+    si0d,   si1d,   si0md,   si1md)
+    dpepdd  = MAX(ye * dpepdd,0.0d0)
+    
+    !..look in the electron chemical potential table only once
+    fi(1)  = HelmTable % ef(iat,jat)
+    fi(2)  = HelmTable % ef(iat+1,jat)
+    fi(3)  = HelmTable % ef(iat,jat+1)
+    fi(4)  = HelmTable % ef(iat+1,jat+1)
+    fi(5)  = HelmTable % eft(iat,jat)
+    fi(6)  = HelmTable % eft(iat+1,jat)
+    fi(7)  = HelmTable % eft(iat,jat+1)
+    fi(8)  = HelmTable % eft(iat+1,jat+1)
+    fi(9)  = HelmTable % efd(iat,jat)
+    fi(10) = HelmTable % efd(iat+1,jat)
+    fi(11) = HelmTable % efd(iat,jat+1)
+    fi(12) = HelmTable % efd(iat+1,jat+1)
+    fi(13) = HelmTable % efdt(iat,jat)
+    fi(14) = HelmTable % efdt(iat+1,jat)
+    fi(15) = HelmTable % efdt(iat,jat+1)
+    fi(16) = HelmTable % efdt(iat+1,jat+1)
+    
+    !..electron chemical potential etaele
+    etaele  = h3( fi, &
+    si0t,   si1t,   si0mt,   si1mt, &
+    si0d,   si1d,   si0md,   si1md)
+    
+    !..derivative with respect to density
+    x       = h3( fi, &
+    si0t,   si1t,   si0mt,   si1mt, &
+    dsi0d,  dsi1d,  dsi0md,  dsi1md)
+    detadd  = ye * x
+    
+    !..derivative with respect to temperature
+    detadt  = h3( fi, &
+    dsi0t,  dsi1t,  dsi0mt,  dsi1mt, &
+    si0d,   si1d,   si0md,   si1md)
+    
+    
+    !..look in the number density table only once
+    fi(1)  = HelmTable % xf(iat,jat)
+    fi(2)  = HelmTable % xf(iat+1,jat)
+    fi(3)  = HelmTable % xf(iat,jat+1)
+    fi(4)  = HelmTable % xf(iat+1,jat+1)
+    fi(5)  = HelmTable % xft(iat,jat)
+    fi(6)  = HelmTable % xft(iat+1,jat)
+    fi(7)  = HelmTable % xft(iat,jat+1)
+    fi(8)  = HelmTable % xft(iat+1,jat+1)
+    fi(9)  = HelmTable % xfd(iat,jat)
+    fi(10) = HelmTable % xfd(iat+1,jat)
+    fi(11) = HelmTable % xfd(iat,jat+1)
+    fi(12) = HelmTable % xfd(iat+1,jat+1)
+    fi(13) = HelmTable % xfdt(iat,jat)
+    fi(14) = HelmTable % xfdt(iat+1,jat)
+    fi(15) = HelmTable % xfdt(iat,jat+1)
+    fi(16) = HelmTable % xfdt(iat+1,jat+1)
+    
+    !..electron + positron number densities
+    xnefer   = h3( fi, &
+    si0t,   si1t,   si0mt,   si1mt, &
+    si0d,   si1d,   si0md,   si1md)
+    
+    !..derivative with respect to density
+    x        = h3( fi, &
+    si0t,   si1t,   si0mt,   si1mt, &
+    dsi0d,  dsi1d,  dsi0md,  dsi1md)
+    x = MAX(x,0.0d0)
+    dxnedd   = ye * x
+    
+    !..derivative with respect to temperature
+    dxnedt   = h3( fi, &
+    dsi0t,  dsi1t,  dsi0mt,  dsi1mt, &
+    si0d,   si1d,   si0md,   si1md)
+    
+    !..the desired electron-positron thermodynamic quantities
+    
+    !..dpepdd at high temperatures and low densities is below the
+    !..floating point limit of the subtraction of two large terms.
+    !..since dpresdd doesn't enter the maxwell relations at all, use the
+    !..bicubic interpolation done above instead of this one
+    x       = din * din
+    pele    = x * df_d
+    dpepdt  = x * df_dt
+    !     dpepdd  = ye * (x * df_dd + 2.0d0 * din * df_d)
+    s       = dpepdd/ye - 2.0d0 * din * df_d
+    
+    x       = ye * ye
+    sele    = -df_t * ye
+    dsepdt  = -df_tt * ye
+    dsepdd  = -df_dt * x
+    
+    eele    = ye*free + temp * sele
+    deepdt  = temp * dsepdt
+    deepdd  = x * df_d + temp * dsepdd
+    
+    !..coulomb section:
+    !..initialize
+    pcoul    = 0.0d0
+    dpcouldd = 0.0d0
+    dpcouldt = 0.0d0
+    dpcoulda = 0.0d0
+    dpcouldz = 0.0d0
+    ecoul    = 0.0d0
+    decouldd = 0.0d0
+    decouldt = 0.0d0
+    decoulda = 0.0d0
+    decouldz = 0.0d0
+    scoul    = 0.0d0
+    dscouldd = 0.0d0
+    dscouldt = 0.0d0
+    dscoulda = 0.0d0
+    dscouldz = 0.0d0
+    
+    !..uniform background corrections only
+    !..from yakovlev & shalybkov 1989
+    !..lami is the average ion seperation
+    !..plasg is the plasma coupling PARAMETER
+    z        = forth * pi
+    s        = z * xni
+    dsdd     = z * dxnidd
+    dsda     = z * dxnida
+    
+    lami     = 1.0d0/s**onethird
+    inv_lami = 1.0d0/lami
+    z        = -onethird * lami
+    lamidd   = z * dsdd/s
+    lamida   = z * dsda/s
+    
+    plasg    = zbar*zbar*esqu*ktinv*inv_lami
+    z        = -plasg * inv_lami
+    plasgdd  = z * lamidd
+    plasgda  = z * lamida
+    plasgdt  = -plasg*ktinv * kerg
+    plasgdz  = 2.0d0 * plasg/zbar
+    
+    !...yakovlev & shalybkov 1989 equations 82, 85, 86, 87
+    IF (plasg .ge. 1.0D0) THEN
+      x        = plasg**(0.25d0)
+      y        = avn * ytot1 * kerg
+      ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
+      pcoul    = onethird * den * ecoul
+      scoul    = -y * (3.0d0*b1*x - 5.0d0*c1/x &
+      + d1 * (LOG(plasg) - 1.0d0) - e1)
+      
+      y        = avn*ytot1*kt*(a1 + 0.25d0/plasg*(b1*x - c1/x))
+      decouldd = y * plasgdd
+      decouldt = y * plasgdt + ecoul/temp
+      decoulda = y * plasgda - ecoul/abar
+      decouldz = y * plasgdz
+      
+      y        = onethird * den
+      dpcouldd = onethird * ecoul + y*decouldd
+      dpcouldt = y * decouldt
+      dpcoulda = y * decoulda
+      dpcouldz = y * decouldz
+      
+      y        = -avn*kerg/(abar*plasg)* &
+      (0.75d0*b1*x+1.25d0*c1/x+d1)
+      dscouldd = y * plasgdd
+      dscouldt = y * plasgdt
+      dscoulda = y * plasgda - scoul/abar
+      dscouldz = y * plasgdz
+      
+    !...yakovlev & shalybkov 1989 equations 102, 103, 104
+    ELSE IF (plasg .lt. 1.0D0) THEN
+      x        = plasg*SQRT(plasg)
+      y        = plasg**b2
+      z        = c2 * x - onethird * a2 * y
+      pcoul    = -pion * z
+      ecoul    = 3.0d0 * pcoul/den
+      scoul    = -avn/abar*kerg*(c2*x -a2*(b2-1.0d0)/b2*y)
+      
+      s        = 1.5d0*c2*x/plasg - onethird*a2*b2*y/plasg
+      dpcouldd = -dpiondd*z - pion*s*plasgdd
+      dpcouldt = -dpiondt*z - pion*s*plasgdt
+      
+      s        = 3.0d0/den
+      decouldd = s * dpcouldd - ecoul/den
+      decouldt = s * dpcouldt
+      decoulda = s * dpcoulda
+      decouldz = s * dpcouldz
+      
+      s        = -avn*kerg/(abar*plasg)* &
+      (1.5d0*c2*x-a2*(b2-1.0d0)*y)
+      dscouldd = s * plasgdd
+      dscouldt = s * plasgdt
+      dscoulda = s * plasgda - scoul/abar
+      dscouldz = s * plasgdz
+    
+      p_temp = prad + pion + pele + pcoul
+      e_temp = erad + eion + eele + ecoul
+      
+      ! Disable Coulomb corrections IF they cause
+      ! the energy or pressure to go negative.        
+      IF (p_temp .le. 0.0d0 .or. e_temp .le. 0.0d0) THEN
+        
+        pcoul    = 0.0d0
+        dpcouldd = 0.0d0
+        dpcouldt = 0.0d0
+        dpcoulda = 0.0d0
+        dpcouldz = 0.0d0
+        ecoul    = 0.0d0
+        decouldd = 0.0d0
+        decouldt = 0.0d0
+        decoulda = 0.0d0
+        decouldz = 0.0d0
+        scoul    = 0.0d0
+        dscouldd = 0.0d0
+        dscouldt = 0.0d0
+        dscoulda = 0.0d0
+        dscouldz = 0.0d0
+        
       END IF
-      
-      !..sum all the components
-      pres    = prad + pion + pele + pcoul
-      ener    = erad + eion + eele + ecoul
-      entr    = srad + sion + sele + scoul
-      
-      dpresdd = dpraddd + dpiondd + dpepdd + dpcouldd
-      dpresdt = dpraddt + dpiondt + dpepdt + dpcouldt
-      denerdd = deraddd + deiondd + deepdd + decouldd
-      denerdt = deraddt + deiondt + deepdt + decouldt
-      
-      dentrdd = dsraddd + dsiondd + dsepdd + dscouldd
-      dentrdt = dsraddt + dsiondt + dsepdt + dscouldt
-      
-      !..the temperature and density exponents (c&g 9.81 9.82)
-      !..the specific heat at constant volume (c&g 9.92)
-      !..the third adiabatic exponent (c&g 9.93)
-      !..the first adiabatic exponent (c&g 9.97)
-      !..the second adiabatic exponent (c&g 9.105)
-      !..the specific heat at constant pressure (c&g 9.98)
-      !..and relativistic formula for the sound speed (c&g 14.29)
-      zz    = pres*deni
-      zzi   = den/pres
-      chit  = temp/pres * dpresdt
-      chid  = dpresdd*zzi
-      cv    = denerdt
-      x     = zz * chit/(temp * cv)
-      gam3  = x + 1.0d0
-      gam1  = chit*x + chid
-      nabad = x/gam1
-      gam2  = 1.0d0/(1.0d0 - nabad)
-      cp    = cv * gam1/chid
-      z     = 1.0d0 + (ener + light2)*zzi
-      sound = cvel * SQRT(gam1/z)
-      
-      !..maxwell relations; each is zero IF the consistency is perfect
-      x   = den * den
-      dse = temp*dentrdt/denerdt - 1.0d0
-      dpe = (denerdd*x + temp*dpresdt)/pres - 1.0d0
-      dsp = -dentrdd*x/dpresdt - 1.0d0
-      
-      ptot_row = pres
-      dpt_row = dpresdt
-      dpd_row = dpresdd
-      dpe_row = dpresdt / denerdt
-      dpdr_e_row = dpresdd - dpresdt * denerdd / denerdt
-      
-      etot_row = ener
-      det_row = denerdt
-      ded_row = denerdd
-      
-      stot_row = entr
-      dst_row = dentrdt
-      dsd_row = dentrdd
-      
-      htot_row = ener + pres / den
-      dhd_row = denerdd + dpresdd / den - pres / den**2
-      dht_row = denerdt + dpresdt / den
-      
-      pele_row = pele
-      ppos_row = 0.0d0
-      
-      xne_row = xnefer
-      xnp_row = 0.0d0
-      
-      etaele_row = etaele
-      detadt_row = detadt
-      
-      cv_row = cv
-      cp_row = cp
-      cs_row = sound
-      gam1_row = gam1
-      
-      IF (converged) THEN
-        
-        EXIT
-      
-      ELSEIF (single_iter) THEN
-        
-        IF (dvar .eq. itemp) THEN
-          
-          x = temp_row
-          smallx = smallt
-          xtol = ttol
-          
-          IF (var .eq. ipres) THEN
-            v    = ptot_row
-          dvdx = dpt_row
-          ELSEIF (var .eq. iener) THEN
-            v    = etot_row
-          dvdx = det_row
-          ELSEIF (var .eq. ientr) THEN
-            v    = stot_row
-          dvdx = dst_row
-          ELSEIF (var .eq. ienth) THEN
-            v    = htot_row
-          dvdx = dht_row
-          ELSE
-            EXIT
-          ENDIF
-        
-        ELSE ! dvar == density
-          
-          x = den_row
-          smallx = smalld
-          xtol = dtol
-          
-          IF (var .eq. ipres) THEN
-            v    = ptot_row
-          dvdx = dpd_row
-          ELSEIF (var .eq. iener) THEN
-            v    = etot_row
-          dvdx = ded_row
-          ELSEIF (var .eq. ientr) THEN
-            v    = stot_row
-          dvdx = dsd_row
-          ELSEIF (var .eq. ienth) THEN
-            v    = htot_row
-          dvdx = dhd_row
-          ELSE
-            EXIT
-          ENDIF
-          
-        ENDIF
-        
-        ! Now DO the calculation for the next guess for T/rho
-        
-        xnew = x - (v - v_want) / dvdx
-        
-        ! Don't let the temperature/density change by more than a factor of two
-        xnew = MAX(0.5d0 * x, MIN(xnew, 2.0d0 * x))
-        
-        ! Don't let us freeze/evacuate
-        xnew = MAX(smallx, xnew)
-        
-        ! Store the new temperature/density
-        
-        IF (dvar .eq. itemp) THEN
-        temp_row = xnew
-        ELSE
-          den_row  = xnew
-        ENDIF
-        
-        ! Compute the error from the last iteration
-        
-        error = ABS( (xnew - x) / x )
-        
-        IF (error .lt. xtol) converged = .true.
-      
-      ELSEIF (double_iter) THEN
-        
-        ! figure out which variables we're using
-        
-        told = temp_row
-        rold = den_row
-        
-        IF (var1 .eq. ipres) THEN
-          v1    = ptot_row
-          dv1dt = dpt_row
-        dv1dr = dpd_row
-        ELSEIF (var1 .eq. iener) THEN
-          v1    = etot_row
-          dv1dt = det_row
-        dv1dr = ded_row
-        ELSEIF (var1 .eq. ientr) THEN
-          v1    = stot_row
-          dv1dt = dst_row
-        dv1dr = dsd_row
-        ELSEIF (var1 .eq. ienth) THEN
-          v1    = htot_row
-          dv1dt = dht_row
-        dv1dr = dhd_row
-        ELSE
-          EXIT
-        ENDIF
-        
-        IF (var2 .eq. ipres) THEN
-          v2    = ptot_row
-          dv2dt = dpt_row
-        dv2dr = dpd_row
-        ELSEIF (var2 .eq. iener) THEN
-          v2    = etot_row
-          dv2dt = det_row
-        dv2dr = ded_row
-        ELSEIF (var2 .eq. ientr) THEN
-          v2    = stot_row
-          dv2dt = dst_row
-        dv2dr = dsd_row
-        ELSEIF (var2 .eq. ienth) THEN
-          v2    = htot_row
-          dv2dt = dht_row
-        dv2dr = dhd_row
-        ELSE
-          EXIT
-        ENDIF
-        
-        ! Two functions, f and g, to iterate over
-        v1i = v1_want - v1
-        v2i = v2_want - v2
-        
-        !
-          ! 0 = f + dfdr * delr + dfdt * delt
-          ! 0 = g + dgdr * delr + dgdt * delt
-        !
-        
-        ! note that dfi/dT = - df/dT
-        delr = (-v1i*dv2dt + v2i*dv1dt) / (dv2dr*dv1dt - dv2dt*dv1dr)
-        
-        rnew = rold + delr
-        
-        tnew = told + (v1i - dv1dr*delr) / dv1dt
-        
-        ! Don't let the temperature or density change by more
-        ! than a factor of two
-        tnew = MAX(0.5d0 * told, MIN(tnew, 2.0d0 * told))
-        rnew = MAX(0.5d0 * rold, MIN(rnew, 2.0d0 * rold))
-        
-        ! Don't let us freeze or evacuate
-        tnew = MAX(smallt, tnew)
-        rnew = MAX(smalld, rnew)
-        
-        ! Store the new temperature and density
-        den_row  = rnew
-        temp_row = tnew
-        
-        ! Compute the errors
-        error1 = ABS( (rnew - rold) / rold )
-        error2 = ABS( (tnew - told) / told )
-        
-        IF (error1 .LT. dtol .and. error2 .LT. ttol) converged = .true.
-        
-      ENDIF
-      
-    ENDDO
-
-    IF (.not. converged) THEN
-      WRITE(*,*) 'FullHelmEOS: Newton did not converge after', max_newton, 'iterations'
-      WRITE(*,*) '  input  = ', input
-      WRITE(*,*) '  rho    = ', den_row
-      WRITE(*,*) '  T      = ', temp_row
-      WRITE(*,*) '  abar   = ', abar_row
-      WRITE(*,*) '  zbar   = ', zbar_row
-      WRITE(*,*) '  v_want = ', v_want
-      STOP 'FullHelmEOS: Newton did not converge'
-    ENDIF
-
-    ! A Newton clamped at a table edge "converges" on step size (the MAX/MIN
-    ! limiters above stop moving x) with the wrong value.  Test the edge
-    ! directly rather than the residual: for eos_input_re v_want is the
-    ! offset-STRIPPED energy, which can be many orders of magnitude larger than
-    ! the physically meaningful eps, so a relative-residual test on v_want is
-    ! far too loose to catch a clamp.
-    IF (single_iter) THEN
-      IF (dvar .eq. itemp) THEN
-        x = temp_row ; smallx = smallt ; highx = hight
-      ELSE
-        x = den_row  ; smallx = smalld ; highx = highd
-      ENDIF
-      IF (x .le. smallx*(1.0d0 + 1.0d-12) .or. &
-          x .ge. highx *(1.0d0 - 1.0d-12)) THEN
-        IF (var .eq. ipres) THEN ; v = ptot_row
-        ELSEIF (var .eq. iener) THEN ; v = etot_row
-        ELSEIF (var .eq. ientr) THEN ; v = stot_row
-        ELSEIF (var .eq. ienth) THEN ; v = htot_row
-        ENDIF
-        WRITE(*,*) 'FullHelmEOS: iterate clamped at a table edge, target unreachable'
-        WRITE(*,*) '  input      = ', input
-        WRITE(*,*) '  rho        = ', den_row
-        WRITE(*,*) '  T          = ', temp_row
-        WRITE(*,*) '  abar       = ', abar_row
-        WRITE(*,*) '  zbar       = ', zbar_row
-        WRITE(*,*) '  v_want     = ', v_want
-        WRITE(*,*) '  v achieved = ', v
-        STOP 'FullHelmEOS: target not reached'
-      ENDIF
-    ENDIF
-
+    END IF
+    
+    !..sum all the components
+    pres    = prad + pion + pele + pcoul
+    ener    = erad + eion + eele + ecoul
+    entr    = srad + sion + sele + scoul
+    
+    dpresdd = dpraddd + dpiondd + dpepdd + dpcouldd
+    dpresdt = dpraddt + dpiondt + dpepdt + dpcouldt
+    denerdd = deraddd + deiondd + deepdd + decouldd
+    denerdt = deraddt + deiondt + deepdt + decouldt
+    
+    dentrdd = dsraddd + dsiondd + dsepdd + dscouldd
+    dentrdt = dsraddt + dsiondt + dsepdt + dscouldt
+    
+    !..the temperature and density exponents (c&g 9.81 9.82)
+    !..the specific heat at constant volume (c&g 9.92)
+    !..the third adiabatic exponent (c&g 9.93)
+    !..the first adiabatic exponent (c&g 9.97)
+    !..the second adiabatic exponent (c&g 9.105)
+    !..the specific heat at constant pressure (c&g 9.98)
+    !..and relativistic formula for the sound speed (c&g 14.29)
+    zz    = pres*deni
+    zzi   = den/pres
+    chit  = temp/pres * dpresdt
+    chid  = dpresdd*zzi
+    cv    = denerdt
+    x     = zz * chit/(temp * cv)
+    gam3  = x + 1.0d0
+    gam1  = chit*x + chid
+    nabad = x/gam1
+    gam2  = 1.0d0/(1.0d0 - nabad)
+    cp    = cv * gam1/chid
+    z     = 1.0d0 + (ener + light2)*zzi
+    sound = cvel * SQRT(gam1/z)
+    
+    !..maxwell relations; each is zero IF the consistency is perfect
+    x   = den * den
+    dse = temp*dentrdt/denerdt - 1.0d0
+    dpe = (denerdd*x + temp*dpresdt)/pres - 1.0d0
+    dsp = -dentrdd*x/dpresdt - 1.0d0
+    
+    ptot_row = pres
+    dpt_row = dpresdt
+    dpd_row = dpresdd
+    dpe_row = dpresdt / denerdt
+    dpdr_e_row = dpresdd - dpresdt * denerdd / denerdt
+    
+    etot_row = ener
+    det_row = denerdt
+    ded_row = denerdd
+    
+    stot_row = entr
+    dst_row = dentrdt
+    dsd_row = dentrdd
+    
+    htot_row = ener + pres / den
+    dhd_row = denerdd + dpresdd / den - pres / den**2
+    dht_row = denerdt + dpresdt / den
+    
+    pele_row = pele
+    ppos_row = 0.0d0
+    
+    xne_row = xnefer
+    xnp_row = 0.0d0
+    
+    etaele_row = etaele
+    detadt_row = detadt
+    
+    cv_row = cv
+    cp_row = cp
+    cs_row = sound
+    gam1_row = gam1
+    
     HelmholtzState % T    = temp_row
     HelmholtzState % rho  = den_row
     
@@ -1297,44 +994,6 @@ CONTAINS
     ! This replaces the relativistic version that comes out of helmeos.
     
     ! HelmholtzState % cs = SQRT(HelmholtzState % gam1 * HelmholtzState % p / HelmholtzState % rho)
-    
-    IF (input_is_constant) THEN
-      
-      IF (input .eq. eos_input_rh) THEN
-        
-        HelmholtzState % h = v_want
-      
-      ELSEIF (input .eq. eos_input_tp) THEN
-        
-        HelmholtzState % p = v_want
-      
-      ELSEIF (input .eq. eos_input_rp) THEN
-        
-        HelmholtzState % p = v_want
-      
-      ELSEIF (input .eq. eos_input_re) THEN
-
-        ! v_want is the offset-SUBTRACTED target (see the input setup); hand
-        ! back the caller's original energy, consistent with the rt output
-        HelmholtzState % e = v_want + HelmholtzState % e_offset
-      
-      ELSEIF (input .eq. eos_input_ps) THEN
-        
-        HelmholtzState % p = v1_want
-        HelmholtzState % s = v2_want / (kmev * ergmev / rmu)
-      
-      ELSEIF (input .eq. eos_input_ph) THEN
-        
-        HelmholtzState % p = v1_want
-        HelmholtzState % h = v2_want
-      
-      ELSEIF (input .eq. eos_input_th) THEN
-        
-        HelmholtzState % h = v_want
-        
-      ENDIF
-      
-    ENDIF
     
   END SUBROUTINE FullHelmEOS
   

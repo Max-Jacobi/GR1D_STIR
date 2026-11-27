@@ -35,7 +35,19 @@ subroutine M1_updateeas
      !$OMP keytemp,keyerr,eosdummy,xeta,inelastic_tempspectrum,singlespecies_inelastic_tempspectrum, &
      !$OMP epannihil_tempspectrum,singlespecies_epannihil_tempspectrum,blackbody_spectra,energy_x,i,j)
      do k=2,M1_imaxradii+ghosts1-1
-        
+
+#ifdef HAVE_BURN
+        ! Below T_eos_low the matter is described by the stellar EOS and the network,
+        ! not by NSE, while NuLib's rates assume NSE (the nuclear EOS composition):
+        ! neutrino-matter interactions are switched off there (Cheong & Fryer 2026).
+        if (temp(k)*temp_mev_to_kelvin .lt. T_eos_low) then
+           eas(k,:,:,:) = 0.0d0
+           ies(k,:,:,:,:) = 0.0d0
+           epannihil(k,:,:,:,:) = 0.0d0
+           cycle
+        endif
+#endif
+
         xrho = rho(k)/rho_gf
         xtemp = temp(k)
         xye = ye(k)
