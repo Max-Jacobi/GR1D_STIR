@@ -134,7 +134,9 @@ contains
 
       Y_k = Y_k + delta
 
-      res = maxval(abs(delta) / (abs(Y_k) + 1.0d-30))
+      ! absolute floor 1d-4 on the scale: with a purely relative test trace
+      ! species (Y ~ 1d-9, changing sign between iterates) never converge
+      res = maxval(abs(delta) / (abs(Y_k) + 1.0d-4))
       if (res < newton_tol) then
         converged = .true.
         exit
@@ -155,7 +157,7 @@ contains
     enuc_k = enuc_k + enu_weak
 
     e_step = 0.5d0 * (enuc_n + enuc_k) * dt
-    Y = Y_k
+    Y = max(Y_k, 1.0d-50)   ! same floor as after advection
 
   end subroutine burn_newton
 

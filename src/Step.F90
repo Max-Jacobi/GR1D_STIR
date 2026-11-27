@@ -459,7 +459,7 @@ subroutine Step(dts)
         ! Only the network species (slots 1..nspec_net) are advanced; any appended
         ! free nucleons (n,p) are left frozen so Ye/=0.5 is carried through.
         call burn_newton(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                         dts, e_step, burn_converged)
+                         dts/time_gf, e_step, burn_converged)   ! burn wants seconds
         if (.not. burn_converged) then
            write(*,*) i, "burn not converged!"
            write(*,*) "rho,T:", rho(i) / rho_gf, T_kelvin
