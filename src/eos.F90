@@ -1359,14 +1359,19 @@ end subroutine blend_weight
 ! nuclei_mass_excess is in MeV and includes the free nucleons.
 subroutine get_energy_offset(Y, e_offset)
 
-  use GR1D_module, only: mev_to_erg, avo
-  use composition, only: nspec, nuclei_mass_excess
+  use GR1D_module, only: mev_to_erg, amu_cgs, eos_amu, eos_mfe
+  use composition, only: nspec, nuclei_mass_excess, zion
   implicit none
 
   real*8, intent(in) :: Y(nspec)
   real*8, intent(out) :: e_offset
+  real*8, parameter :: m_e_mev = 0.51099895d0
 
-  e_offset = mev_to_erg * avo * sum(nuclei_mass_excess * Y)
+  ! ATOMIC masses (composition stores nuclear mass excesses, so the Z electron
+  ! masses go back in) relative to Fe56, per gram of the Fe56 baryon mass.
+  ! This matches the rescaled nuc_eos table, whose zero includes the electrons.
+  e_offset = mev_to_erg/amu_cgs * eos_amu/eos_mfe * &
+       (sum((nuclei_mass_excess + zion*m_e_mev) * Y) + eos_amu - eos_mfe)
 
 end subroutine get_energy_offset
 #endif

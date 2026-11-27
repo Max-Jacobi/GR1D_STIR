@@ -106,6 +106,9 @@ subroutine input_parser
 #ifdef HAVE_BURN
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
+     call get_double_parameter('eos_table_mref',eos_table_mref)
+     call get_logical_parameter('eos_table_has_me',eos_table_has_me)
+     if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
 #endif
   endif
   if(eoskey.eq.1) then
@@ -282,6 +285,26 @@ subroutine input_parser
   endif
 
 contains
+
+ ! optional parameters: true if the input file sets parname
+ logical function has_parameter(parname)
+   character*(*) parname
+   character*(200) line
+   integer i,k
+   has_parameter = .false.
+   open(unit=27,file=input_file,status='old')
+   do
+      read(27,'(a)',end=28) line
+      do k=1,len(line)
+         if (line(k:k).eq.char(9)) line(k:k) = ' '
+      enddo
+      i = index(line,'=')
+      if (i.gt.1) then
+         if (trim(adjustl(line(1:i-1))).eq.parname) has_parameter = .true.
+      endif
+   enddo
+28 close(27)
+ end function has_parameter
 
  subroutine get_string_parameter(parname,par)
 

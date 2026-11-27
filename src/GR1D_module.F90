@@ -398,6 +398,19 @@ module GR1D_module
   real*8,allocatable,save :: Yionp(:,:),Yionm(:,:)  !reconstructed +/- interface states, shape (nspec,n1)
   real*8 :: T_eos_high = 5.8d9 !temperature above which we assume NSE
   real*8 :: T_eos_low = 3.5d9 !temperature for the interpolation of EOSs
+  ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
+  ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
+  ! rescaled once on load (start.F90), nothing is converted per call.
+  real*8,parameter :: eos_amu = 931.49410d0                  ! MeV, baryon mass in the raw EOS tables
+  real*8,parameter :: eos_mfe = eos_amu - 60.60716d0/56.0d0  ! MeV, atomic mass of Fe56 / 56
+  ! Convention of the raw nuc_eos table. It is not stored in the file and
+  ! differs between tables, so mref and has_me must be given in the input:
+  !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
+  !   Hempel SFHo:             eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
+  ! (found by comparing with Helmholtz at 1e7 g/cc, helmeos/mref_check.f90)
+  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density
+  real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
+  logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
 #endif
 
