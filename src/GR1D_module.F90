@@ -406,16 +406,17 @@ module GR1D_module
   character*8 :: eos_switch = "T"
   real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
   real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
-  ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
-  ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
-  ! rescaled once on load (start.F90), nothing is converted per call.
-  real*8,parameter :: eos_amu = 931.49410d0                  ! MeV, baryon mass in the raw EOS tables
-  real*8,parameter :: eos_mfe = eos_amu - 60.60716d0/56.0d0  ! MeV, atomic mass of Fe56 / 56
+  ! Code convention, shared by both EOS (and by the profile, the network and
+  ! NuLib): rho = amu n_b, eps per gram of amu baryons measured from amu per
+  ! baryon, with nuclear masses and WITHOUT the electron rest mass (electron
+  ! kinetic energy only, as in Timmes' EOS).  This is the convention of the
+  ! EOSmaker Hempel tables (SFHo), which are then used unchanged.  Other tables
+  ! are put on it once on load (start.F90, rescale_nuc_table).
+  real*8,parameter :: eos_amu = 931.49410d0  ! MeV, amu: code baryon mass and energy zero
   ! Convention of the raw nuc_eos table. It is not stored in the file and
   ! differs between tables, so mref and has_me must be given in the input:
   !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
-  !   Hempel SFHo:             eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
-  ! (found by comparing with Helmholtz at 1e7 g/cc, helmeos/mref_check.f90)
+  !   Hempel SFHo (EOSmaker):  eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
   real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass

@@ -50,8 +50,6 @@ subroutine M1_updateeas
         endif
 #endif
 
-        ! with HAVE_BURN rho is per Fe56 baryon mass (GR1D_module eos_mfe), NuLib's
-        ! density is per amu: 0.12% off, not corrected
         xrho = rho(k)/rho_gf
         xtemp = temp(k)
         xye = ye(k)

@@ -1080,19 +1080,17 @@ end subroutine blend_weight
 
 subroutine get_energy_offset(Y, e_offset)
 
-  use GR1D_module, only: mev_to_erg, amu_cgs, eos_amu, eos_mfe
-  use composition, only: nspec, nuclei_mass_excess, zion
+  use GR1D_module, only: mev_to_erg, avo
+  use composition, only: nspec, nuclei_mass_excess
   implicit none
 
   real*8, intent(in) :: Y(nspec)
   real*8, intent(out) :: e_offset
-  real*8, parameter :: m_e_mev = 0.51099895d0
 
-  ! ATOMIC masses (composition stores nuclear mass excesses, so the Z electron
-  ! masses go back in) relative to Fe56, per gram of the Fe56 baryon mass.
-  ! This matches the rescaled nuc_eos table, whose zero includes the electrons.
-  e_offset = mev_to_erg/amu_cgs * eos_amu/eos_mfe * &
-       (sum((nuclei_mass_excess + zion*m_e_mev) * Y) + eos_amu - eos_mfe)
+  ! NUCLEAR mass excesses relative to amu, per gram of amu baryons: the code's
+  ! energy zero (GR1D_module), the same as the Hempel/SFHo table's.  No electron
+  ! rest mass: Helmholtz's electron energy is kinetic only, like the table's.
+  e_offset = mev_to_erg * avo * sum(nuclei_mass_excess * Y)
 
 end subroutine get_energy_offset
 #endif
