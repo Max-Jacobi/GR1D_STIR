@@ -398,6 +398,14 @@ module GR1D_module
   real*8,allocatable,save :: Yionp(:,:),Yionm(:,:)  !reconstructed +/- interface states, shape (nspec,n1)
   real*8 :: T_eos_high = 5.8d9 !temperature above which we assume NSE
   real*8 :: T_eos_low = 3.5d9 !temperature for the interpolation of EOSs
+  ! eos_switch = "T": Helmholtz below T_eos_low, nuc_eos above T_eos_high, NSE
+  !   composition in between (iron core collapse).
+  ! eos_switch = "rho": Helmholtz + network below rho_eos_low at any T, nuc_eos
+  !   above rho_eos_high, weight linear in log(rho) in between, no NSE
+  !   overwrite (pair instability: O/Si burn at 3-5e9 K far from NSE).
+  character*8 :: eos_switch = "T"
+  real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
+  real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
   ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
   ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
   ! rescaled once on load (start.F90), nothing is converted per call.

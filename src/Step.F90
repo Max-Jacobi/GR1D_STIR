@@ -436,9 +436,13 @@ subroutine Step(dts)
   !   T < T_eos_low            : network regime; evolve composition, add energy
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
-     if (T_kelvin .ge. T_eos_high) then
+     ! eos_switch = "rho": network everywhere below rho_eos_high, no NSE overwrite
+     if (eos_switch .eq. 'rho') then
+        if (rho(i)/rho_gf .ge. rho_eos_high) cycle
+     else if (T_kelvin .ge. T_eos_high) then
         cycle
-     else if (T_kelvin .ge. T_eos_low) then
+     endif
+     if (eos_switch .eq. 'T' .and. T_kelvin .ge. T_eos_low) then
         CALL GetThisTime(t2)
         call nse_solve(rho(i) / rho_gf, T_kelvin, ye(i), Yion(:,i), nse_ierr)
         CALL GetThisTime(t3)

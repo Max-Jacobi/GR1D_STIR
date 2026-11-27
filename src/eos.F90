@@ -778,9 +778,10 @@ end module eos_blend_module
 subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
      xdpderho,xdpdrhoe,xmunu,keytemp,keyerr,rfeps)
 
-  use GR1D_module, only: Yion, T_eos_high, T_eos_low, temp_mev_to_kelvin
+  use GR1D_module, only: Yion, T_eos_high, T_eos_low, temp_mev_to_kelvin, &
+       eos_switch, rho_eos_low, rho_eos_high
   use composition, only: nspec, zion
-  use eosmodule, only: eos_rhomin
+  use eosmodule, only: eos_rhomin, eos_tempmin, eos_tempmax
   use eos_blend_module, only: REG_COLD, REG_BLEND, REG_HOT
   implicit none
 
@@ -793,7 +794,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
 
   real*8 :: Y(nspec), abar, zbar, e_offset
   real*8 :: t_lo_mev, t_hi_mev, e_lo, e_hi, e_target
-  real*8 :: tk_h, e_h, dedt_h, dfdt
+  real*8 :: tk_h, e_h, dedt_h, dfdt, d(6)
   integer :: regime
 
   keyerr = 0
@@ -821,6 +822,24 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   if (xrho .lt. eos_rhomin*1.2d0) then
      ! nuclear table undefined here; nuc_eos_short would return a polytrope
      regime = REG_COLD
+  else if (eos_switch .eq. 'rho') then
+     ! regime from the density alone. In the window the root find in T runs
+     ! over the table's temperature range, where the blended energy is monotone
+     if (xrho .le. rho_eos_low) then
+        regime = REG_COLD
+     else if (xrho .ge. rho_eos_high) then
+        regime = REG_HOT
+     else
+        regime = REG_BLEND
+        t_lo_mev = 1.0001d0*eos_tempmin
+        t_hi_mev = 0.9999d0*eos_tempmax
+        if (keytemp .eq. 0) then
+           call blend_state(xrho,t_lo_mev,xye,abar,zbar,e_offset,rfeps, &
+                e_lo,d(1),d(2),d(3),d(4),d(5),d(6),dfdt,keyerr)
+           call blend_state(xrho,t_hi_mev,xye,abar,zbar,e_offset,rfeps, &
+                e_hi,d(1),d(2),d(3),d(4),d(5),d(6),dfdt,keyerr)
+        end if
+     end if
   else if (keytemp .eq. 1) then
      if (xtemp .le. t_lo_mev) then
         regime = REG_COLD
@@ -851,7 +870,8 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
         ! T_eos_low.  The 1.0d4 floor is required: FullHelmEOS measures its
         ! error as ABS((xnew-x)/x), so a zero seed divides by zero; its
         ! factor-of-2 limiter climbs 1e4 -> 1e9 in 17 of its 100 iterations.
-        tk_h = min(max(xtemp*temp_mev_to_kelvin, 1.0d4), T_eos_low)
+        tk_h = max(xtemp*temp_mev_to_kelvin, 1.0d4)
+        if (eos_switch .eq. 'T') tk_h = min(tk_h, T_eos_low)
         e_h  = xenr
         call eval_helm(xrho,tk_h,abar,zbar,e_offset,e_h, &
              0,xprs,xent,xcs2,dedt_h,xdpderho,xdpdrhoe)   ! eos_input_re
@@ -1212,7 +1232,7 @@ end subroutine blend_diagnostics
 subroutine blend_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
      e,p,ent,cs2,dedt,dpderho,dpdrhoe,dfdt,keyerr)
 
-  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin
+  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, eos_switch
   implicit none
 
   real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, e_offset, rfeps
@@ -1225,7 +1245,7 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
 
   keyerr = 0
   tk = t_mev * temp_mev_to_kelvin
-  call blend_weight(tk, w)
+  call blend_weight(tk, xrho, w)
 
   if (w .gt. 0.0d0) then
      t_n = t_mev
@@ -1271,6 +1291,7 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
      t_lo_mev = T_eos_low  / temp_mev_to_kelvin
      t_hi_mev = T_eos_high / temp_mev_to_kelvin
      dfdt    = dedt + (e_n - e_h)/(t_hi_mev - t_lo_mev)
+     if (eos_switch .eq. 'rho') dfdt = dedt   ! weight does not depend on T
   end if
 
 end subroutine blend_state
@@ -1334,15 +1355,18 @@ end subroutine eval_helm
 !   T <= T_eos_low  -> 0 (pure Helmholtz)
 !   between         -> linear
 ! ---------------------------------------------------------------------------
-subroutine blend_weight(tk, w)
+subroutine blend_weight(tk, xrho, w)
 
-  use GR1D_module, only: T_eos_high, T_eos_low
+  use GR1D_module, only: T_eos_high, T_eos_low, eos_switch, rho_eos_low, rho_eos_high
   implicit none
 
-  real*8, intent(in)  :: tk
+  real*8, intent(in)  :: tk, xrho
   real*8, intent(out) :: w
 
-  if (tk .ge. T_eos_high) then
+  if (eos_switch .eq. 'rho') then
+     ! linear in log(rho), independent of T
+     w = max(0.0d0, min(1.0d0, log(xrho/rho_eos_low)/log(rho_eos_high/rho_eos_low)))
+  else if (tk .ge. T_eos_high) then
      w = 1.0d0
   else if (tk .le. T_eos_low) then
      w = 0.0d0

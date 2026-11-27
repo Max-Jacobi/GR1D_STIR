@@ -109,6 +109,12 @@ subroutine input_parser
      call get_double_parameter('eos_table_mref',eos_table_mref)
      call get_logical_parameter('eos_table_has_me',eos_table_has_me)
      if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
+     if(has_parameter('T_eos_low')) call get_double_parameter('T_eos_low',T_eos_low)
+     if(has_parameter('T_eos_high')) call get_double_parameter('T_eos_high',T_eos_high)
+     if(has_parameter('eos_switch')) call get_string_parameter('eos_switch',eos_switch)
+     if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
+     if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
+     if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
 #endif
   endif
   if(eoskey.eq.1) then
