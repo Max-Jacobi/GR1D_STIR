@@ -722,7 +722,7 @@ end subroutine atmos_eos
 !   T <  T_eos_low               -> Helmholtz only  (w = 0)
 !   T_eos_low <= T < T_eos_high  -> w linear in T
 ! eos_switch = "rho": w linear in log(rho) between rho_eos_low and rho_eos_high,
-! ramped to 0 at the nuclear table's lowest temperature (see blend_weight).
+! independent of T; nuc_eos is evaluated no lower than its table's lowest T.
 ! Below 1.2*eos_rhomin the nuclear table is not available (nuc_eos_short would
 ! substitute an unrelated polytrope), so Helmholtz is used at all T there.
 ! The Helmholtz energy carries the composition's nuclear mass excess
@@ -825,9 +825,10 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
              min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp)
         return
      end if
-     t_cold = 2.0d0*eos_tempmin      ! cold ramp is complete above this
+     t_cold = 1.0001d0*eos_tempmin   ! lowest temperature nuc_eos is evaluated at
      if (xrho .ge. rho_eos_high) then
-        ! pure nuc_eos above t_cold: use the table's own inversion there
+        ! pure nuc_eos: the table's own inversion; below its lowest temperature
+        ! e(T) is flat (composite_state), so pin T there and keep eps
         t = t_cold
         call nuc_eos_short(xrho,t,xye,e_hi,p,s,cs2,dedt,dpde,dpdr,munu,1,keyerr,rfeps)
         if (xenr .ge. e_hi) then
@@ -835,11 +836,13 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
            e = xenr
            call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
            xtemp = t
-           return
+        else
+           xtemp = t_cold
         end if
+        return
      end if
-     ! density window (or cold matter above rho_eos_high): blended root over the
-     ! whole range the nuclear table covers
+     ! density window: w does not depend on T, so the blended e(T) is monotone
+     ! and bracketed between the Helmholtz floor and the table's top
      t_top = 0.9999d0*eos_tempmax
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
           t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp)
@@ -944,6 +947,7 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
      e,p,ent,cs2,dedt,dpderho,dpdrhoe,dedt_tot,keyerr)
 
   use GR1D_module, only: temp_mev_to_kelvin
+  use eosmodule, only: eos_tempmin
   implicit none
 
   real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, e_offset, rfeps
@@ -951,17 +955,22 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
   integer, intent(out) :: keyerr
 
   real*8 :: w, dwdt, tk, t_n, e_n, p_n, ent_n, cs2_n, dedt_n, dpde_n, dpdr_n, munu_n
-  real*8 :: e_h, p_h, ent_h, cs2_h, dedt_h, dpde_h, dpdr_h
+  real*8 :: e_h, p_h, ent_h, cs2_h, dedt_h, dpde_h, dpdr_h, t_nuc_min
 
   keyerr = 0
   tk = t_mev * temp_mev_to_kelvin
+  t_nuc_min = 1.0001d0*eos_tempmin
 
   call blend_weight(xrho, t_mev, w, dwdt)
 
   if (w .gt. 0.0d0) then
-     t_n = t_mev
+     ! below the table's lowest temperature nuc_eos is taken at that temperature
+     ! (only reachable with eos_switch = "rho"; the thermal part there is
+     ! negligible next to the degenerate electrons).  e_n is then flat in T.
+     t_n = max(t_mev, t_nuc_min)
      call nuc_eos_short(xrho,t_n,xye,e_n,p_n,ent_n,cs2_n,dedt_n, &
           dpde_n,dpdr_n,munu_n,1,keyerr,rfeps)
+     if (t_mev .lt. t_nuc_min) dedt_n = 0.0d0
   end if
   if (w .lt. 1.0d0) then
      call eval_helm(xrho,tk,abar,zbar,e_offset,e_h,p_h,ent_h,cs2_h,dedt_h,dpde_h,dpdr_h)
@@ -1033,38 +1042,30 @@ end subroutine eval_helm
 ! Weight of nuc_eos in the composite EOS, and dw/dT [1/MeV].  xrho in g/cc,
 ! t_mev in MeV.  Helmholtz only below 1.2*eos_rhomin (no nuclear table there).
 !   eos_switch = "T"  : 0 below T_eos_low, 1 above T_eos_high, linear in between
-!   eos_switch = "rho": w_rho * w_T.  w_rho is linear in log(rho) between
-!                       rho_eos_low and rho_eos_high.  w_T goes linearly from 0 at
-!                       the table's lowest temperature to 1 at twice that, so
-!                       nuc_eos is never evaluated below its own table and e(T)
-!                       stays continuous for cold matter in the window.
+!   eos_switch = "rho": linear in log(rho) between rho_eos_low and rho_eos_high,
+!                       independent of T (dwdt = 0), so e(T) is monotone.  Below
+!                       its lowest temperature nuc_eos is evaluated at that
+!                       temperature (composite_state).
 ! ---------------------------------------------------------------------------
 subroutine blend_weight(xrho, t_mev, w, dwdt)
 
   use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, &
        eos_switch, rho_eos_low, rho_eos_high
-  use eosmodule, only: eos_rhomin, eos_tempmin
+  use eosmodule, only: eos_rhomin
   implicit none
 
   real*8, intent(in)  :: xrho, t_mev
   real*8, intent(out) :: w, dwdt
 
-  real*8 :: tk, wr
+  real*8 :: tk
 
   w    = 0.0d0
   dwdt = 0.0d0
   if (xrho .lt. 1.2d0*eos_rhomin) return
 
   if (eos_switch .eq. 'rho') then
-     wr = max(0.0d0, min(1.0d0, &
+     w = max(0.0d0, min(1.0d0, &
           log(xrho/rho_eos_low)/log(rho_eos_high/rho_eos_low)))
-     if (wr .le. 0.0d0) return
-     if (t_mev .ge. 2.0d0*eos_tempmin) then
-        w = wr
-     else if (t_mev .gt. eos_tempmin) then
-        w    = wr * (t_mev - eos_tempmin)/eos_tempmin
-        dwdt = wr / eos_tempmin
-     end if
   else
      tk = t_mev * temp_mev_to_kelvin
      if (tk .ge. T_eos_high) then
