@@ -40,7 +40,9 @@ subroutine M1_updateeas
         ! Below T_eos_low the matter is described by the stellar EOS and the network,
         ! not by NSE, while NuLib's rates assume NSE (the nuclear EOS composition):
         ! neutrino-matter interactions are switched off there (Cheong & Fryer 2026).
-        if (temp(k)*temp_mev_to_kelvin .lt. T_eos_low) then
+        ! eos_switch = "rho": off where the EOS is pure Helmholtz (rho <= rho_eos_low).
+        if ((eos_switch .eq. 'T'   .and. temp(k)*temp_mev_to_kelvin .lt. T_eos_low) .or. &
+            (eos_switch .eq. 'rho' .and. rho(k)/rho_gf .le. rho_eos_low)) then
            eas(k,:,:,:) = 0.0d0
            ies(k,:,:,:,:) = 0.0d0
            epannihil(k,:,:,:,:) = 0.0d0
@@ -48,6 +50,8 @@ subroutine M1_updateeas
         endif
 #endif
 
+        ! with HAVE_BURN rho is per Fe56 baryon mass (GR1D_module eos_mfe), NuLib's
+        ! density is per amu: 0.12% off, not corrected
         xrho = rho(k)/rho_gf
         xtemp = temp(k)
         xye = ye(k)

@@ -24,7 +24,7 @@ subroutine Step(dts)
   real*8 eosdummy(15)
   real*8 epsin0
   
-  logical nan,inf,burn_converged
+  logical nan,inf,burn_converged,nse_regime
 #ifdef HAVE_BURN
   real*8 e_step, T_kelvin
   integer nse_ierr
@@ -431,7 +431,7 @@ subroutine Step(dts)
  !BURN
  CALL GetThisTime(t1)
 #ifdef HAVE_BURN
-  ! Composition by temperature regime (Cheong & Fryer 2026, Sec. 2.2.1):
+  ! Composition by temperature regime for eos_switch = "T" (Cheong & Fryer 2026, Sec. 2.2.1):
   !   T >= T_eos_high             : NSE.  The EOS is pure nuc_eos here and ignores Yion,
   !                                 so the composition only has to stay Ye-consistent for
   !                                 when the zone cools: re-solved when the advected ye
@@ -443,7 +443,16 @@ subroutine Step(dts)
   ! do_burn = .false. freezes the composition (no NSE re-solve, no network).
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
-     if (T_kelvin .ge. T_eos_low) then
+     ! eos_switch = "rho": no NSE.  Above rho_eos_high the EOS is pure nuc_eos and
+     ! ignores Yion; below it the network runs at any T (pair instability: O/Si
+     ! burn at 3-5e9 K far from NSE).
+     if (eos_switch .eq. 'rho') then
+        if (rho(i)/rho_gf .ge. rho_eos_high) cycle
+        nse_regime = .false.
+     else
+        nse_regime = (T_kelvin .ge. T_eos_low)
+     endif
+     if (nse_regime) then
         if (do_burn .and. (T_kelvin .lt. T_eos_high .or. &
             abs(ye(i) - sum(zion*Yion(:,i))) .gt. nse_ye_tol)) then
            CALL GetThisTime(t2)

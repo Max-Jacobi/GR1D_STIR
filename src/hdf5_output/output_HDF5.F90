@@ -399,8 +399,17 @@ subroutine output_all_HDF5(modeflag)
         endif
         ! per-zone regime, same threshold logic as the burn operator split:
         ! 0 = pure nuc_eos, 1 = NSE blend window, 2 = network
+        ! (eos_switch = "rho": by density, no NSE; 1 = blend window)
         T_kelvin = temp(i)*temp_mev_to_kelvin
-        if (T_kelvin .ge. T_eos_high) then
+        if (eos_switch .eq. 'rho') then
+           if (rho(i)/rho_gf .ge. rho_eos_high) then
+              regime_buf(i) = 0.0d0
+           else if (rho(i)/rho_gf .gt. rho_eos_low) then
+              regime_buf(i) = 1.0d0
+           else
+              regime_buf(i) = 2.0d0
+           endif
+        else if (T_kelvin .ge. T_eos_high) then
            regime_buf(i) = 0.0d0
         else if (T_kelvin .ge. T_eos_low) then
            regime_buf(i) = 1.0d0

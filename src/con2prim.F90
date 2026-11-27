@@ -8,8 +8,8 @@ subroutine con2prim
   real*8 :: t1, t2
 
   CALL GetThisTime(t1)
-  ! call con2prim_1
-  call con2prim_grmhd
+  ! standard GR1D solver. con2prim_grmhd (Kastaun) is kept below, unused
+  call con2prim_1
   CALL GetThisTime(t2)
   timer_c2p = timer_c2p + (t2 - t1)
 

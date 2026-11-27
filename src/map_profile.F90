@@ -157,7 +157,7 @@ subroutine map_profile(lprofile_name)
   !                    composition, ye = sum Z_i Y_i, as in the stellar-EOS regime.
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
-     if (tk .ge. T_eos_low) then
+     if (eos_switch .eq. 'T' .and. tk .ge. T_eos_low) then
         call nse_solve(rho(i)/rho_gf, tk, ye(i), Yion(:,i), nse_ierr)
         if (nse_ierr .ne. 0) then
            write(*,*) "map_profile: nse_solve failed at zone", i

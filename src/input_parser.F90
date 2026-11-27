@@ -107,9 +107,18 @@ subroutine input_parser
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
      call get_logical_parameter('do_burn',do_burn)
-     call get_double_parameter('T_eos_low',T_eos_low)
-     call get_double_parameter('T_eos_high',T_eos_high)
+     call get_double_parameter('eos_table_mref',eos_table_mref)
+     call get_logical_parameter('eos_table_has_me',eos_table_has_me)
+     if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
+     if(has_parameter('T_eos_low')) call get_double_parameter('T_eos_low',T_eos_low)
+     if(has_parameter('T_eos_high')) call get_double_parameter('T_eos_high',T_eos_high)
      if (T_eos_low .ge. T_eos_high) stop "input_parser: need T_eos_low < T_eos_high"
+     if(has_parameter('eos_switch')) call get_string_parameter('eos_switch',eos_switch)
+     if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
+     if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
+     if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
+     if(eos_switch.eq.'rho'.and.rho_eos_low.ge.rho_eos_high) &
+          stop "input_parser: need rho_eos_low < rho_eos_high"
 #endif
   endif
   if(eoskey.eq.1) then
@@ -286,6 +295,26 @@ subroutine input_parser
   endif
 
 contains
+
+ ! optional parameters: true if the input file sets parname
+ logical function has_parameter(parname)
+   character*(*) parname
+   character*(200) line
+   integer i,k
+   has_parameter = .false.
+   open(unit=27,file=input_file,status='old')
+   do
+      read(27,'(a)',end=28) line
+      do k=1,len(line)
+         if (line(k:k).eq.char(9)) line(k:k) = ' '
+      enddo
+      i = index(line,'=')
+      if (i.gt.1) then
+         if (trim(adjustl(line(1:i-1))).eq.parname) has_parameter = .true.
+      endif
+   enddo
+28 close(27)
+ end function has_parameter
 
  subroutine get_string_parameter(parname,par)
 

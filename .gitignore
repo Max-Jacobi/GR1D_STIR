@@ -6,3 +6,6 @@ net
 *.h5
 folder*
 *__pycache__*
+build.log
+runs/
+profiles/*_net30.short*

@@ -41,6 +41,14 @@ eoskey			=	3		# hybrid: 1
 						# ideal: 4
 eos_table_name 		= "Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5"
 limit_EoS_table   = 0
+eos_table_mref    = 931.49410d0	# MeV, mass the table's energy is measured from (Hempel SFHo: amu 931.49410, LS220: neutron 939.56542)
+eos_table_has_me  = 0		# 1 if the table's energy includes the electron rest mass (Hempel SFHo: 0, LS220: 1)
+#eos_table_mb     = 931.49410d0	# MeV, baryon mass in the table's density (default: amu)
+#eos_switch       = "T"		# "T": Helmholtz/table switch by temperature (default), "rho": by density, no NSE overwrite
+#T_eos_low        = 3.5d9	# K, pure Helmholtz below (eos_switch = "T")
+#T_eos_high       = 5.8d9	# K, pure nuc_eos above (eos_switch = "T")
+#rho_eos_low      = 1.0d8	# g/cm^3, Helmholtz + network below (eos_switch = "rho")
+#rho_eos_high     = 1.0d9	# g/cm^3, pure nuc_eos above (eos_switch = "rho")
 hybridgamma_th		=	1.30d0		# hybrid gamma_th
 hybridgamma1		=	1.31d0		# hybrid gamma_th
 hybridgamma2		=	2.40d0		# hybrid gamma_th

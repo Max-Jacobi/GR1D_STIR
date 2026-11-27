@@ -399,6 +399,26 @@ module GR1D_module
   real*8 :: T_eos_high = 5.8d9 !K; T >= T_eos_high: nuc_eos only, NSE composition
   real*8 :: T_eos_low = 5.0d9  !K; T <  T_eos_low : Helmholtz only, network composition
                                !   (in between: linear blend of both EOSs, NSE composition)
+  ! eos_switch = "T": the T_eos_low/high window above (iron core collapse).
+  ! eos_switch = "rho": Helmholtz + network below rho_eos_low at any T, nuc_eos
+  !   above rho_eos_high, weight linear in log(rho) in between, no NSE
+  !   overwrite (pair instability: O/Si burn at 3-5e9 K far from NSE).
+  character*8 :: eos_switch = "T"
+  real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
+  real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
+  ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
+  ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
+  ! rescaled once on load (start.F90), nothing is converted per call.
+  real*8,parameter :: eos_amu = 931.49410d0                  ! MeV, baryon mass in the raw EOS tables
+  real*8,parameter :: eos_mfe = eos_amu - 60.60716d0/56.0d0  ! MeV, atomic mass of Fe56 / 56
+  ! Convention of the raw nuc_eos table. It is not stored in the file and
+  ! differs between tables, so mref and has_me must be given in the input:
+  !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
+  !   Hempel SFHo:             eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
+  ! (found by comparing with Helmholtz at 1e7 g/cc, helmeos/mref_check.f90)
+  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density
+  real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
+  logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
   logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
 #endif

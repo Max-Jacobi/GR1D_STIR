@@ -714,12 +714,15 @@ end subroutine atmos_eos
 #if HAVE_NUC_EOS
 #ifdef HAVE_BURN
 ! ===========================================================================
-! Composite finite-T nuclear EOS (nuc_eos) <-> Helmholtz EOS, blended linearly in
-! temperature (Perego et al. 2015; Navo et al. 2023; Cheong & Fryer 2026):
+! Composite finite-T nuclear EOS (nuc_eos) <-> Helmholtz EOS,
+! w*nuc_eos + (1-w)*Helmholtz applied identically to every returned quantity,
+! with the weight w from blend_weight.  eos_switch = "T" (Perego et al. 2015;
+! Navo et al. 2023; Cheong & Fryer 2026):
 !   T >= T_eos_high              -> nuc_eos only    (w = 1)
 !   T <  T_eos_low               -> Helmholtz only  (w = 0)
-!   T_eos_low <= T < T_eos_high  -> w*nuc_eos + (1-w)*Helmholtz, w linear in T,
-!                                   applied identically to every returned quantity
+!   T_eos_low <= T < T_eos_high  -> w linear in T
+! eos_switch = "rho": w linear in log(rho) between rho_eos_low and rho_eos_high,
+! ramped to 0 at the nuclear table's lowest temperature (see blend_weight).
 ! Below 1.2*eos_rhomin the nuclear table is not available (nuc_eos_short would
 ! substitute an unrelated polytrope), so Helmholtz is used at all T there.
 ! The Helmholtz energy carries the composition's nuclear mass excess
@@ -787,15 +790,16 @@ end subroutine nuc_helm_eos_short
 ! ---------------------------------------------------------------------------
 subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
 
-  use GR1D_module, only: T_eos_low, T_eos_high, temp_mev_to_kelvin
-  use eosmodule, only: eos_rhomin
+  use GR1D_module, only: T_eos_low, T_eos_high, temp_mev_to_kelvin, &
+       eos_switch, rho_eos_low, rho_eos_high
+  use eosmodule, only: eos_rhomin, eos_tempmin, eos_tempmax
   implicit none
 
   integer, intent(in)    :: i
   real*8,  intent(in)    :: xrho, xye, xenr, abar, zbar, e_offset, rfeps
   real*8,  intent(inout) :: xtemp
 
-  real*8  :: t_lo, t_hi, t_floor, t, e_hi, e_lo, e
+  real*8  :: t_lo, t_hi, t_floor, t_top, t_cold, t, e_hi, e_lo, e
   real*8  :: p, s, cs2, dedt, dpde, dpdr, munu
   integer :: keyerr
   real*8, parameter :: t_floor_k = 1.0d4      ! Helmholtz table range [K]
@@ -809,6 +813,36 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
           t_floor, t_helm_max_k/temp_mev_to_kelvin, &
           min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp)
+     return
+  end if
+
+  if (eos_switch .eq. 'rho') then
+     ! weight from the density (times the cold ramp of blend_weight)
+     if (xrho .le. rho_eos_low) then
+        ! pure Helmholtz at every T
+        call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
+             t_floor, t_helm_max_k/temp_mev_to_kelvin, &
+             min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp)
+        return
+     end if
+     t_cold = 2.0d0*eos_tempmin      ! cold ramp is complete above this
+     if (xrho .ge. rho_eos_high) then
+        ! pure nuc_eos above t_cold: use the table's own inversion there
+        t = t_cold
+        call nuc_eos_short(xrho,t,xye,e_hi,p,s,cs2,dedt,dpde,dpdr,munu,1,keyerr,rfeps)
+        if (xenr .ge. e_hi) then
+           t = max(xtemp, t_cold)
+           e = xenr
+           call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
+           xtemp = t
+           return
+        end if
+     end if
+     ! density window (or cold matter above rho_eos_high): blended root over the
+     ! whole range the nuclear table covers
+     t_top = 0.9999d0*eos_tempmax
+     call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
+          t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp)
      return
   end if
 
@@ -909,28 +943,20 @@ end subroutine bracketed_temp
 subroutine composite_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
      e,p,ent,cs2,dedt,dpderho,dpdrhoe,dedt_tot,keyerr)
 
-  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin
-  use eosmodule, only: eos_rhomin
+  use GR1D_module, only: temp_mev_to_kelvin
   implicit none
 
   real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, e_offset, rfeps
   real*8,  intent(out) :: e, p, ent, cs2, dedt, dpderho, dpdrhoe, dedt_tot
   integer, intent(out) :: keyerr
 
-  real*8 :: w, tk, t_n, e_n, p_n, ent_n, cs2_n, dedt_n, dpde_n, dpdr_n, munu_n
+  real*8 :: w, dwdt, tk, t_n, e_n, p_n, ent_n, cs2_n, dedt_n, dpde_n, dpdr_n, munu_n
   real*8 :: e_h, p_h, ent_h, cs2_h, dedt_h, dpde_h, dpdr_h
 
   keyerr = 0
   tk = t_mev * temp_mev_to_kelvin
 
-  ! linear weight in T; Helmholtz only where the nuclear table does not reach
-  if (xrho .lt. 1.2d0*eos_rhomin .or. tk .lt. T_eos_low) then
-     w = 0.0d0
-  else if (tk .ge. T_eos_high) then
-     w = 1.0d0
-  else
-     w = (tk - T_eos_low) / (T_eos_high - T_eos_low)
-  end if
+  call blend_weight(xrho, t_mev, w, dwdt)
 
   if (w .gt. 0.0d0) then
      t_n = t_mev
@@ -958,8 +984,8 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
      dedt    = w*dedt_n + (1.0d0-w)*dedt_h
      dpderho = w*dpde_n + (1.0d0-w)*dpde_h
      dpdrhoe = w*dpdr_n + (1.0d0-w)*dpdr_h
-     ! dw/dT = 1/(T_hi - T_lo) inside the window, per MeV
-     dedt_tot = dedt + (e_n - e_h) * temp_mev_to_kelvin / (T_eos_high - T_eos_low)
+     ! full derivative of the blended energy: dw/dT (per MeV) from blend_weight
+     dedt_tot = dedt + (e_n - e_h) * dwdt
   end if
 
 end subroutine composite_state
@@ -1003,16 +1029,69 @@ end subroutine eval_helm
 ! Helmholtz thermal energy so its zero-point matches the tabulated nuc_eos:
 !     e_offset = (1/m_u) sum_i Dm_i Y_i ,   Dm_i = m_i - A_i m_u  (mass excess)
 ! nuclei_mass_excess is in MeV and includes the free nucleons.
+! ---------------------------------------------------------------------------
+! Weight of nuc_eos in the composite EOS, and dw/dT [1/MeV].  xrho in g/cc,
+! t_mev in MeV.  Helmholtz only below 1.2*eos_rhomin (no nuclear table there).
+!   eos_switch = "T"  : 0 below T_eos_low, 1 above T_eos_high, linear in between
+!   eos_switch = "rho": w_rho * w_T.  w_rho is linear in log(rho) between
+!                       rho_eos_low and rho_eos_high.  w_T goes linearly from 0 at
+!                       the table's lowest temperature to 1 at twice that, so
+!                       nuc_eos is never evaluated below its own table and e(T)
+!                       stays continuous for cold matter in the window.
+! ---------------------------------------------------------------------------
+subroutine blend_weight(xrho, t_mev, w, dwdt)
+
+  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, &
+       eos_switch, rho_eos_low, rho_eos_high
+  use eosmodule, only: eos_rhomin, eos_tempmin
+  implicit none
+
+  real*8, intent(in)  :: xrho, t_mev
+  real*8, intent(out) :: w, dwdt
+
+  real*8 :: tk, wr
+
+  w    = 0.0d0
+  dwdt = 0.0d0
+  if (xrho .lt. 1.2d0*eos_rhomin) return
+
+  if (eos_switch .eq. 'rho') then
+     wr = max(0.0d0, min(1.0d0, &
+          log(xrho/rho_eos_low)/log(rho_eos_high/rho_eos_low)))
+     if (wr .le. 0.0d0) return
+     if (t_mev .ge. 2.0d0*eos_tempmin) then
+        w = wr
+     else if (t_mev .gt. eos_tempmin) then
+        w    = wr * (t_mev - eos_tempmin)/eos_tempmin
+        dwdt = wr / eos_tempmin
+     end if
+  else
+     tk = t_mev * temp_mev_to_kelvin
+     if (tk .ge. T_eos_high) then
+        w = 1.0d0
+     else if (tk .gt. T_eos_low) then
+        w    = (tk - T_eos_low) / (T_eos_high - T_eos_low)
+        dwdt = temp_mev_to_kelvin / (T_eos_high - T_eos_low)
+     end if
+  end if
+
+end subroutine blend_weight
+
 subroutine get_energy_offset(Y, e_offset)
 
-  use GR1D_module, only: mev_to_erg, avo
-  use composition, only: nspec, nuclei_mass_excess
+  use GR1D_module, only: mev_to_erg, amu_cgs, eos_amu, eos_mfe
+  use composition, only: nspec, nuclei_mass_excess, zion
   implicit none
 
   real*8, intent(in) :: Y(nspec)
   real*8, intent(out) :: e_offset
+  real*8, parameter :: m_e_mev = 0.51099895d0
 
-  e_offset = mev_to_erg * avo * sum(nuclei_mass_excess * Y)
+  ! ATOMIC masses (composition stores nuclear mass excesses, so the Z electron
+  ! masses go back in) relative to Fe56, per gram of the Fe56 baryon mass.
+  ! This matches the rescaled nuc_eos table, whose zero includes the electrons.
+  e_offset = mev_to_erg/amu_cgs * eos_amu/eos_mfe * &
+       (sum((nuclei_mass_excess + zion*m_e_mev) * Y) + eos_amu - eos_mfe)
 
 end subroutine get_energy_offset
 #endif

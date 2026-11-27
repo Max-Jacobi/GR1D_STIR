@@ -58,7 +58,15 @@ subroutine start
   call composition_init(track_free_nucleons)
   call nse_init
   ! load the Helmholtz EOS table once (used by the composite EOS in the burn regime)
-  call ReadHelmTable(helm_table_name)
+  ! both EOS on the Fe56 baryon mass (see GR1D_module): rho = eos_mfe n_b,
+  ! eps = energy per baryon above eos_mfe, per gram of eos_mfe
+  call ReadHelmTable(helm_table_name,eos_amu/eos_mfe)
+  if (eoskey.eq.3) then
+     call rescale_nuc_table
+     ! the rescale moved the table's density axis: refresh the limits
+     call get_extrema_EoS_table( EoS_rhomin, EoS_rhomax, &
+         EoS_yemin, EoS_yemax, EoS_tempmin, EoS_tempmax )
+  endif
 #endif
 
   !total zones
@@ -189,3 +197,36 @@ subroutine start
   endif
 
 end subroutine start
+
+#ifdef HAVE_BURN
+! nuc_eos table from its own convention (rho = eos_table_mb n_b, energy from
+! eos_table_mref, with or without the electron rest mass) to the Fe56 baryon
+! mass with the electron rest mass included, once after loading.
+subroutine rescale_nuc_table
+  use GR1D_module, only: eos_mfe,eos_amu,eos_table_mb,eos_table_mref, &
+       eos_table_has_me,mev_to_erg,amu_cgs
+  use eosmodule, only: logrho,ye,nye,alltables,energy_shift,eos_rhomin,eos_rhomax
+  implicit none
+  real*8 rs,pergram
+  real*8,parameter :: m_e_mev = 0.51099895d0
+  integer k
+  rs = eos_table_mb/eos_mfe                          ! rho_table/rho_code
+  pergram = mev_to_erg/(amu_cgs*eos_table_mb/eos_amu) ! MeV/baryon -> erg per table gram
+  logrho = logrho - log10(rs)
+  eos_rhomin = eos_rhomin/rs
+  eos_rhomax = eos_rhomax/rs
+  ! table 2 is log10(eps + energy_shift). Electron rest mass ye*m_e first
+  ! (depends on ye, so it goes into the table), then the constant zero shift
+  if (.not.eos_table_has_me) then
+     do k=1,nye
+        alltables(:,:,k,2) = log10(10.0d0**alltables(:,:,k,2) + ye(k)*m_e_mev*pergram)
+     enddo
+  endif
+  alltables(:,:,:,2) = alltables(:,:,:,2) + log10(rs)
+  energy_shift = (energy_shift - (eos_table_mref-eos_mfe)*pergram)*rs
+  alltables(:,:,:,5) = alltables(:,:,:,5)*rs    ! cs2 = dp/drho|s
+  alltables(:,:,:,6) = alltables(:,:,:,6)*rs    ! dedt
+  alltables(:,:,:,7) = alltables(:,:,:,7)*rs    ! dpdrhoe
+  alltables(:,:,:,8) = alltables(:,:,:,8)/rs    ! dpderho
+end subroutine rescale_nuc_table
+#endif

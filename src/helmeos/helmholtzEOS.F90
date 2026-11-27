@@ -4,8 +4,11 @@ MODULE wlHelmholtzEOS
   PRIVATE
   
   REAL(8), PARAMETER  :: pi        = 3.1415926535897932385d0 ! pi
-  REAL(8), PARAMETER  :: avn       = 6.022141d+23  ! avogadro's number
-  REAL(8), PARAMETER  :: rmu       = 1.0d0/avn     ! atomic mass unit
+  REAL(8), PARAMETER  :: avn0      = 6.022141d+23  ! avogadro's number
+  REAL(8), PARAMETER  :: rmu       = 1.0d0/avn0    ! atomic mass unit (ion mass in sioncon)
+  ! baryons per gram of rho. 1/amu by default, ReadHelmTable(file,rs) changes
+  ! the baryon mass to amu/rs and rescales the electron table to match
+  REAL(8) :: avn = avn0
   REAL(8), PARAMETER  :: h_cgs     = 6.62607535359d-27 ! Planck's constant [g cm^2 s^{-1}]
   REAL(8), PARAMETER  :: cvel      = 2.99792d+10   ! velocity of light [cm s^{-1}]
   REAL(8), PARAMETER  :: ergmev    = 1.602177d-6   ! ergs per MeV
@@ -22,8 +25,7 @@ MODULE wlHelmholtzEOS
   REAL(8), PARAMETER :: forth   = 4.0d0/3.0d0
   REAL(8), PARAMETER :: forpi   = 4.0d0 * pi
   REAL(8), PARAMETER :: forthpi = forth * pi
-  REAL(8), PARAMETER :: kergavo = kerg * avn
-  REAL(8), PARAMETER :: ikavo   = 1.0d0/kergavo
+  REAL(8) :: kergavo = kerg * avn0
   REAL(8), PARAMETER :: asoli3  = asol/3.0d0
   REAL(8), PARAMETER :: light2  = cvel * cvel
 
@@ -164,9 +166,10 @@ CONTAINS
   !   2) dpdf table           : 4 columns  dpdf,dpdfd,dpdft,dpdfdt
   !   3) electron chem-pot    : 4 columns  ef,efd,eft,efdt
   !   4) number density       : 4 columns  xf,xfd,xft,xfdt
-  SUBROUTINE ReadHelmTable(table_file)
+  SUBROUTINE ReadHelmTable(table_file, rs)
 
     CHARACTER(LEN=*), INTENT(IN) :: table_file
+    REAL(8), INTENT(IN), OPTIONAL :: rs   ! amu / baryon mass of rho, default 1
 
     INTEGER :: imax, jmax, i, j, lun, ios
     REAL(8) :: tlo, thi, tstp, dlo, dhi, dstp, tsav, dsav
@@ -254,6 +257,32 @@ CONTAINS
     END DO
 
     CLOSE(lun)
+
+    ! baryon mass amu/rs: the table is per gram of d = ye*rho with 1 g = avn0
+    ! baryons. Same electrons per baryon -> d/rs, specific quantities *rs,
+    ! one more factor rs per d-derivative. ef (eta) and xf (n_e) keep their values.
+    IF (PRESENT(rs)) THEN
+      avn = avn0*rs
+      kergavo = kerg*avn
+      eos_helm_table % d = eos_helm_table % d / rs
+      eos_helm_table % f     = eos_helm_table % f     * rs
+      eos_helm_table % ft    = eos_helm_table % ft    * rs
+      eos_helm_table % ftt   = eos_helm_table % ftt   * rs
+      eos_helm_table % fd    = eos_helm_table % fd    * rs**2
+      eos_helm_table % fdt   = eos_helm_table % fdt   * rs**2
+      eos_helm_table % fdtt  = eos_helm_table % fdtt  * rs**2
+      eos_helm_table % fdd   = eos_helm_table % fdd   * rs**3
+      eos_helm_table % fddt  = eos_helm_table % fddt  * rs**3
+      eos_helm_table % fddtt = eos_helm_table % fddtt * rs**3
+      eos_helm_table % dpdf   = eos_helm_table % dpdf   * rs
+      eos_helm_table % dpdft  = eos_helm_table % dpdft  * rs
+      eos_helm_table % dpdfd  = eos_helm_table % dpdfd  * rs**2
+      eos_helm_table % dpdfdt = eos_helm_table % dpdfdt * rs**2
+      eos_helm_table % efd  = eos_helm_table % efd  * rs
+      eos_helm_table % efdt = eos_helm_table % efdt * rs
+      eos_helm_table % xfd  = eos_helm_table % xfd  * rs
+      eos_helm_table % xfdt = eos_helm_table % xfdt * rs
+    END IF
 
     ! spacing helpers used by the quintic interpolation in FullHelmEOS
     DO j = 1, jmax-1
@@ -964,9 +993,9 @@ CONTAINS
     HelmholtzState % dedT = det_row
     HelmholtzState % dedr = ded_row
     
-    HelmholtzState % s    = stot_row / (kmev * ergmev / rmu)
-    HelmholtzState % dsdT = dst_row / (kmev * ergmev / rmu)
-    HelmholtzState % dsdr = dsd_row / (kmev * ergmev / rmu)
+    HelmholtzState % s    = stot_row / (kmev * ergmev * avn)
+    HelmholtzState % dsdT = dst_row / (kmev * ergmev * avn)
+    HelmholtzState % dsdr = dsd_row / (kmev * ergmev * avn)
     
     HelmholtzState % h    = htot_row
     HelmholtzState % dhdR = dhd_row
