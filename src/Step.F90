@@ -9,9 +9,10 @@ subroutine Step(dts)
   use leakage_rosswog
 #endif
 #ifdef HAVE_BURN
-  use burn, only: burn_newton
+  use burn, only: burn_substep
   use nse, only: nse_solve
-  use composition, only: nspec_net, nspec
+  use sneut_module, only: sneut5
+  use composition, only: nspec_net, nspec, aion, zion
 #endif
   implicit none
   
@@ -26,8 +27,8 @@ subroutine Step(dts)
   
   logical nan,inf,burn_converged
 #ifdef HAVE_BURN
-  real*8 e_step, T_kelvin
-  integer nse_ierr
+  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar
+  integer nse_ierr, nsub
 #endif
 
   !M1 stuff
@@ -434,6 +435,8 @@ subroutine Step(dts)
   !   T >= T_eos_high              : pure nuc_eos; composition unused, nothing to do
   !   T_eos_low <= T < T_eos_high   : blend window; composition is the NSE solution
   !   T < T_eos_low            : network regime; evolve composition, add energy
+  enuc_burn(:) = 0.0d0
+  enu_thermal(:) = 0.0d0
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
      ! eos_switch = "rho": network everywhere below rho_eos_high, no NSE overwrite
@@ -453,24 +456,77 @@ subroutine Step(dts)
           stop "Aborting!"
         endif
      else
-        ! network regime: evolve the composition.  eps is NOT touched: it
-        ! already contains the composition's mass-excess energy (the e_offset
-        ! convention), so the burn's rest-mass release shows up automatically
-        ! as a lower offset -> higher thermal energy at fixed eps.  Adding
-        ! e_step here would double count it.  (e_step would only belong in
-        ! eps as a LOSS if the network had weak rates emitting neutrinos;
-        ! this one has none: enuc_weak is identically 0.)
+        ! network regime: evolve the composition.  The burn does NOT touch
+        ! eps: eps already contains the composition's mass-excess energy (the
+        ! e_offset convention), so the rest-mass release shows up automatically
+        ! as a lower offset -> higher thermal energy at fixed eps.  (An energy
+        ! term would only belong in eps as a LOSS if the network had weak rates
+        ! emitting neutrinos; this one has none.)
         ! Only the network species (slots 1..nspec_net) are advanced; any appended
         ! free nucleons (n,p) are left frozen so Ye/=0.5 is carried through.
-        call burn_newton(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                         dts/time_gf, e_step, burn_converged)   ! burn wants seconds
+        ! ponytail: no weak rates, so hydro ye and sum(Z*Y) only agree as long as advection keeps them so
+        if (atmo(i) .ne. 0 .or. T_kelvin .lt. burn_T_min) cycle
+
+        ! local rates act over the proper time of the zone, alp*dt (W = 1)
+        dtau_s = dts/time_gf                                   ! burn wants seconds
+        if (GR) dtau_s = alp(i)*dtau_s
+
+        call get_energy_offset(Yion(:,i), e_off_old)
+        call burn_substep(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
+                          dtau_s, burn_converged, nsub)
         if (.not. burn_converged) then
-           write(*,*) i, "burn not converged!"
-           write(*,*) "rho,T:", rho(i) / rho_gf, T_kelvin
+           write(*,*) "burn not converged! zone, nt, substeps:", i, nt, nsub
+           write(*,*) "rho [g/cc], T [K], dt [s]:", rho(i) / rho_gf, T_kelvin, dtau_s
+           write(*,*) "X:", Yion(:,i)*aion
+           stop "Aborting!"
+        endif
+        ! energy generation = decrease of the mass-excess offset, i.e. exactly
+        ! the thermal energy the EOS will find at fixed eps [erg/g/s]
+        call get_energy_offset(Yion(:,i), e_off_new)
+        enuc_burn(i) = (e_off_old - e_off_new)/dtau_s
+
+        ! thermal neutrino losses, operator-split sink on eps; pure Helmholtz
+        ! zones only.  Never more than 10% of the thermal energy per step
+        ! (burn_dt_frac in SetTimeStep keeps it far below that).
+        if (do_thermal_nu .and. .not. (eos_switch .eq. 'rho' .and. &
+             rho(i)/rho_gf .gt. rho_eos_low)) then
+           abar = 1.0d0/sum(Yion(:,i))
+           zbar = abar*sum(zion*Yion(:,i))
+           call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
+           eps_th = eps(i)/eps_gf - e_off_new
+           enu_thermal(i) = max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
+           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
+        endif
+
+        ! temp and press now lag the new composition and eps: redo the EOS
+        ! (eps fixed) so the next hydro step starts from a consistent state.
+        ! q is rebuilt from the primitives (prim2con) at the top of Step.
+        keyerr = 0
+        keytemp = 0
+        call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+             entropy(i),cs2(i),eosdummy(2),&
+             eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+             eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+             eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+             keytemp,keyerr,eoskey,eos_rf_prec)
+        if (keyerr.ne.0) then
+           write(*,*) "EOS problem after burn, zone", i, rho(i)/rho_gf, T_kelvin, eps(i)/eps_gf
            stop "Aborting!"
         endif
      endif
   enddo
+
+  ! integrated nuclear power and thermal neutrino luminosity [erg/s] and their
+  ! time integrals [erg].  ponytail: rest-mass weighted proper-time rates, no
+  ! redshift to infinity; add alp factors if this is ever used in strong gravity
+  lum_nuc = 0.0d0
+  lum_nu_thermal = 0.0d0
+  do i=ghosts1+1,n1-ghosts1
+     lum_nuc = lum_nuc + enuc_burn(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
+     lum_nu_thermal = lum_nu_thermal + enu_thermal(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
+  enddo
+  energy_nuc = energy_nuc + lum_nuc*dts/time_gf
+  energy_nu_thermal = energy_nu_thermal + lum_nu_thermal*dts/time_gf
 #endif
  CALL GetThisTime(t4)
  timer_burn = timer_burn + (t4 - t1)

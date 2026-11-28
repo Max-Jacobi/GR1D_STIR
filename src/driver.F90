@@ -5,6 +5,10 @@ subroutine SetTimeStep
   implicit none
 
   real*8 sound,dtnew
+#ifdef HAVE_BURN
+  real*8 e_off,eps_th,edot
+#endif
+  real*8 dtburn
   integer keytemp,eosflag,keyerr
   integer i
   logical nan,inf
@@ -67,8 +71,26 @@ subroutine SetTimeStep
      endif
   enddo
 
+  ! burn limiter: nuclear heating minus thermal neutrino cooling (rates of
+  ! the previous step) may change the thermal energy, eps without the
+  ! mass-excess offset, by at most burn_dt_frac per step.  dt may drop at
+  ! once; growth stays limited to 5% per step below.
+  dtburn = huge(1.0d0)
+#ifdef HAVE_BURN
+  if (burn_dt_frac.gt.0.0d0 .and. eoskey.eq.3) then
+     do i=ghosts1+1, n1-ghosts1
+        edot = abs(enuc_burn(i) - enu_thermal(i))
+        if (edot.gt.0.0d0) then
+           call get_energy_offset(Yion(:,i), e_off)
+           eps_th = eps(i)/eps_gf - e_off
+           if (eps_th.gt.0.0d0) dtburn = min(dtburn, burn_dt_frac*eps_th/edot*time_gf)
+        endif
+     enddo
+  endif
+#endif
+
   ! if not adaptive, set time step dt
-  dt = min(dt_reduction_factor*cffac*dtnew,1.05d0*dtp)
+  dt = min(dt_reduction_factor*cffac*dtnew,1.05d0*dtp,dtburn)
   
   if (dtnew.eq.dt_max*time_gf) then
      dt_max = 1.01*dt_max

@@ -412,6 +412,9 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_burn_1d("abar", abar_buf, n1)
      call hdf5_append_burn_1d("zbar", zbar_buf, n1)
      call hdf5_append_burn_1d("burn_regime", regime_buf, n1)
+     ! rates of the last step [erg/g/s]
+     call hdf5_append_burn_1d("enuc_burn", enuc_burn, n1)
+     call hdf5_append_burn_1d("enu_thermal", enu_thermal, n1)
      call hdf5_close_burn_file()
 #endif
 
@@ -635,6 +638,14 @@ subroutine output_all_HDF5(modeflag)
      endif
      
      call hdf5_append_scalar("totalmass", totalmass/mass_gf)
+
+#ifdef HAVE_BURN
+     ! nuclear power and thermal neutrino luminosity [erg/s], time integrals [erg]
+     call hdf5_append_scalar("lum_nuc", lum_nuc)
+     call hdf5_append_scalar("lum_nu_thermal", lum_nu_thermal)
+     call hdf5_append_scalar("energy_nuc", energy_nuc)
+     call hdf5_append_scalar("energy_nu_thermal", energy_nu_thermal)
+#endif
      
      if(GR) then
         if(initial_data.eq."OSC") then

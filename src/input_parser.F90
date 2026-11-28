@@ -115,6 +115,9 @@ subroutine input_parser
      if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
      if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
      if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
+     if(has_parameter('burn_T_min')) call get_double_parameter('burn_T_min',burn_T_min)
+     if(has_parameter('do_thermal_nu')) call get_logical_parameter('do_thermal_nu',do_thermal_nu)
+     if(has_parameter('burn_dt_frac')) call get_double_parameter('burn_dt_frac',burn_dt_frac)
 #endif
   endif
   if(eoskey.eq.1) then
