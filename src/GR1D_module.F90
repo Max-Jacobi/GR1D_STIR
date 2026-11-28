@@ -422,6 +422,11 @@ module GR1D_module
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
   logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
+  ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").
+  ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
+  ! bounce with network_after_bounce) the network composition is only advected.
+  logical :: do_network = .true.
+  logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
 #endif
 
   ! constants

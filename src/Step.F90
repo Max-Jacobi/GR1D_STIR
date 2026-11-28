@@ -441,6 +441,8 @@ subroutine Step(dts)
   !   T < T_eos_low               : network; ye is overwritten with sum Z_i Y_i, so the
   !                                 hydro ye follows the composition the stellar EOS uses.
   ! do_burn = .false. freezes the composition (no NSE re-solve, no network).
+  ! do_network = .false. switches off only the network; network_after_bounce
+  ! starts it at bounce.  NSE runs in both cases.
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
      ! eos_switch = "rho": no NSE.  Above rho_eos_high the EOS is pure nuc_eos and
@@ -466,7 +468,7 @@ subroutine Step(dts)
            endif
         endif
      else
-        if (do_burn) then
+        if (do_burn .and. do_network .and. (bounce .or. .not.network_after_bounce)) then
            ! network regime: evolve the composition.  eps is NOT touched: it
            ! already contains the composition's mass-excess energy (the e_offset
            ! convention), so the burn's rest-mass release shows up automatically

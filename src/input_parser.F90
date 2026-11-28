@@ -107,6 +107,11 @@ subroutine input_parser
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
      call get_logical_parameter('do_burn',do_burn)
+     if(has_parameter('do_network')) call get_logical_parameter('do_network',do_network)
+     if(has_parameter('network_after_bounce')) &
+          call get_logical_parameter('network_after_bounce',network_after_bounce)
+     if(network_after_bounce .and. initial_data.ne.'Collapse') &
+          stop "input_parser: network_after_bounce needs Collapse (bounce detection)"
      call get_double_parameter('eos_table_mref',eos_table_mref)
      call get_logical_parameter('eos_table_has_me',eos_table_has_me)
      if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)

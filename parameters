@@ -57,6 +57,8 @@ hybridgamma2		=	2.40d0		# hybrid gamma_th
 helm_table_name   = "helm_table.dat"
 track_free_nucleons = 1		# track inert free n,p so NSE/composition can carry Ye/=0.5 (set 0 for networks that already include n,p, e.g. aprox19)
 do_burn           = 1		# 0 freezes the composition (advection only: no network, no NSE re-solve)
+do_network        = 1		# 0: network off (NSE still on), composition only advected below T_eos_low
+network_after_bounce = 0	# 1: start the network at bounce (NSE on throughout; Collapse only)
 T_eos_low         = 5.0d9	# [K] below: Helmholtz EOS + network composition
 T_eos_high        = 5.8d9	# [K] above: nuc_eos + NSE composition; in between: linear blend, NSE composition
 
