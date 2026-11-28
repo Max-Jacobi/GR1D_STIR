@@ -100,9 +100,12 @@ subroutine start
      stop "Aborting!"
   endif
 
-  ! wipe output directory
-  rmstring="rm -rf "//trim(adjustl(outdir))//"/*"
-  call system(rmstring)
+  ! wipe output directory, except on a restart: the restart file usually lives
+  ! there, and the text output is appended to
+  if (.not.do_restart) then
+     rmstring="rm -rf "//trim(adjustl(outdir))//"/*"
+     call system(rmstring)
+  endif
   ! copy parameter file
   cpstring="cp "//trim(adjustl(input_file))//" "//trim(adjustl(outdir)) &
       //"/parameters"
