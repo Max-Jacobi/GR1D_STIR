@@ -754,6 +754,8 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   integer, intent(out)   :: keyerr
 
   real*8 :: Y(nspec), abar, zbar, e_offset, e, dedt_tot
+  real*8 :: st(8)
+  logical :: have_state
 
   keyerr = 0
   xmunu  = 0.0d0
@@ -767,12 +769,21 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   zbar = abar * sum(zion * Y)
   call get_energy_offset(Y, e_offset)
 
+  have_state = .false.
   if (keytemp .eq. 0) then
-     call composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
+     call composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
+          have_state,st)
   end if
 
-  call composite_state(xrho,xtemp,xye,abar,zbar,e_offset,rfeps, &
-       e,xprs,xent,xcs2,xdedt,xdpderho,xdpdrhoe,dedt_tot,keyerr)
+  if (have_state) then
+     ! the inversion already evaluated the composite state at xtemp: the same
+     ! values composite_state would return (see composite_temp)
+     e = st(1); xprs = st(2); xent = st(3); xcs2 = st(4)
+     xdedt = st(5); xdpderho = st(6); xdpdrhoe = st(7)
+  else
+     call composite_state(xrho,xtemp,xye,abar,zbar,e_offset,rfeps, &
+          e,xprs,xent,xcs2,xdedt,xdpderho,xdpdrhoe,dedt_tot,keyerr)
+  end if
 
   if (keytemp .eq. 1) xenr = e
 
@@ -790,8 +801,12 @@ end subroutine nuc_helm_eos_short
 !   else                              -> Helmholtz root, T < T_lo
 ! Each case solves on an interval where a root is bracketed, so the result
 ! depends only on (rho, eps, Ye, X) and not on the incoming temperature.
+! have_state = .true. when the solve already evaluated the composite state at
+! the returned xtemp exactly as composite_state would (st = e, p, ent, cs2,
+! dedt, dpderho, dpdrhoe, dedt_tot), so the caller need not evaluate it again.
 ! ---------------------------------------------------------------------------
-subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
+subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
+     have_state,st)
 
   use GR1D_module, only: T_eos_low, T_eos_high, temp_mev_to_kelvin, &
        eos_switch, rho_eos_low, rho_eos_high
@@ -801,6 +816,8 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
   integer, intent(in)    :: i
   real*8,  intent(in)    :: xrho, xye, xenr, abar, zbar, e_offset, rfeps
   real*8,  intent(inout) :: xtemp
+  logical, intent(out)   :: have_state
+  real*8,  intent(out)   :: st(8)
 
   real*8  :: t_lo, t_hi, t_floor, t_top, t_cold, t, e_hi, e_lo, e
   real*8  :: p, s, cs2, dedt, dpde, dpdr, munu
@@ -808,6 +825,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
   real*8, parameter :: t_floor_k = 1.0d4      ! Helmholtz table range [K]
   real*8, parameter :: t_helm_max_k = 1.0d13
 
+  have_state = .false.
   t_lo    = T_eos_low  / temp_mev_to_kelvin
   t_hi    = T_eos_high / temp_mev_to_kelvin
   t_floor = t_floor_k  / temp_mev_to_kelvin
@@ -815,7 +833,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
   if (xrho .lt. 1.2d0*eos_rhomin) then
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
           t_floor, t_helm_max_k/temp_mev_to_kelvin, &
-          min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp)
+          min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st)
      return
   end if
 
@@ -825,7 +843,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
         ! pure Helmholtz at every T
         call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
              t_floor, t_helm_max_k/temp_mev_to_kelvin, &
-             min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp)
+             min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st)
         return
      end if
      t_cold = 1.0001d0*eos_tempmin   ! lowest temperature nuc_eos is evaluated at
@@ -839,6 +857,9 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
            e = xenr
            call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
            xtemp = t
+           ! pure nuc_eos (w = 1) at t >= t_cold: composite_state would make the
+           ! same keytemp=1 table evaluation at this t
+           if (t .ge. t_cold) call set_state(xenr,p,s,cs2,dedt,dpde,dpdr)
         else
            xtemp = t_cold
         end if
@@ -848,7 +869,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
      ! and bracketed between the Helmholtz floor and the table's top
      t_top = 0.9999d0*eos_tempmax
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp)
+          t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp, have_state, st)
      return
   end if
 
@@ -859,17 +880,31 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp)
      e = xenr
      call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
      xtemp = t
+     ! w = 1 exactly when T >= T_eos_high (blend_weight): then composite_state
+     ! would make the same keytemp=1 table evaluation at this t
+     if (t*temp_mev_to_kelvin .ge. T_eos_high) call set_state(xenr,p,s,cs2,dedt,dpde,dpdr)
      return
   end if
 
   call eval_helm(xrho,T_eos_low,abar,zbar,e_offset,e_lo,p,s,cs2,dedt,dpde,dpdr)
   if (xenr .ge. e_lo) then
+     ! start from the zone's previous temperature (clamped to the window): it is
+     ! usually within a few per cent of the root
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_lo, t_hi, t_hi, xtemp)
+          t_lo, t_hi, min(max(xtemp,t_lo),t_hi), xtemp, have_state, st)
   else
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_floor, t_lo, min(max(xtemp,t_floor),t_lo), xtemp)
+          t_floor, t_lo, min(max(xtemp,t_floor),t_lo), xtemp, have_state, st)
   end if
+
+contains
+
+  ! state from a keytemp=0 nuc_eos_short call (its energy is the target)
+  subroutine set_state(ee,pp,ss,cc,dd,de,dr)
+    real*8, intent(in) :: ee,pp,ss,cc,dd,de,dr
+    st = (/ ee, pp, ss, cc, dd, de, dr, dd /)
+    have_state = .true.
+  end subroutine set_state
 
 end subroutine composite_temp
 
@@ -879,7 +914,8 @@ end subroutine composite_temp
 ! (geometric, T can span decades) whenever Newton would leave the bracket or is
 ! not converging faster than bisection (rtsafe, Numerical Recipes 9.4).
 ! ---------------------------------------------------------------------------
-subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t_start,xtemp)
+subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t_start,xtemp, &
+     have_state,st)
 
   implicit none
 
@@ -887,12 +923,15 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t
   real*8,  intent(in)  :: xrho, xye, xenr, abar, zbar, e_offset, rfeps
   real*8,  intent(in)  :: lo_in, hi_in, t_start
   real*8,  intent(out) :: xtemp
+  logical, intent(out) :: have_state   ! st = composite_state at xtemp
+  real*8,  intent(out) :: st(8)
 
   real*8  :: lo, hi, t, t_new, f, dx, dxold
   real*8  :: e, p, s, cs2, cv, dpde, dpdr, dedt_tot
   integer :: it, keyerr
   integer, parameter :: maxit = 200
 
+  have_state = .false.
   lo = lo_in
   hi = hi_in
   t  = t_start
@@ -905,6 +944,8 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t
      f = e - xenr
      if (abs(f) .le. max(rfeps*abs(xenr), 8.0d0*spacing(abs(e)))) then
         xtemp = t
+        st = (/ e, p, s, cs2, cv, dpde, dpdr, dedt_tot /)
+        have_state = .true.
         return
      end if
 
