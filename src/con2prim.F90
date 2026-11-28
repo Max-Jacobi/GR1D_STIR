@@ -422,6 +422,11 @@ subroutine con2prim_1
       endif
       
       ye(iminb:imaxb) = q(iminb:imaxb,4)/q(iminb:imaxb,1)
+#ifdef HAVE_BURN
+      do k=1,nspec
+         Yion(k,iminb:imaxb) = max(q(iminb:imaxb,6+k)/q(iminb:imaxb,1), 1.0d-50)
+      enddo
+#endif
       if (activate_turbulence) then
          v_turb(iminb:imaxb) = sqrt(q(iminb:imaxb,6)/q(iminb:imaxb,1))
       endif
