@@ -20,8 +20,6 @@ subroutine M1_closure
   real*8 :: ff2,ff3,ff4,chi,oldprrguess
   real*8 :: ait_x0, ait_x1, ait_d, ait_xa   ! Aitken acceleration of the fixed point
   integer :: ait_n
-  real*8 :: clo_emin       ! energy below which a bin is treated as empty
-  logical :: clo_skip
   real*8 :: Lthin,Lthick,Luprrr,Ldownfupfr
   real*8 :: Wuprrr,Wdownfupfr
 
@@ -51,8 +49,7 @@ subroutine M1_closure
   !$OMP PARALLEL DO PRIVATE(alp2,onealp,invalp,invalp2,X2,oneX,invX,invX2,W2, &
   !$OMP oneW,v2,onev,udown,littlehupdown,h,i,j,oneM1en,oneM1flux,oneM1eddy_guess, &
   !$OMP err,count,Tupmunu,localJ,Hup,Kup,ii,jj,H2,ff2,ff3,ff4,chi,Kthin,Kthick,oldprrguess, &
-  !$OMP Lthin,Lthick,Luprrr,Ldownfupfr,Wuprrr,Wdownfupfr,ait_x0,ait_x1,ait_d,ait_xa,ait_n, &
-  !$OMP clo_emin,clo_skip)
+  !$OMP Lthin,Lthick,Luprrr,Ldownfupfr,Wuprrr,Wdownfupfr,ait_x0,ait_x1,ait_d,ait_xa,ait_n)
   do k=ghosts1+1,M1_imaxradii
 
      !constants to help that only depend on spatial zone
@@ -109,11 +106,7 @@ subroutine M1_closure
 
      do h=1,3 !minus,center,plus
         do i=1,number_species_to_evolve
-           ! (nearly) empty bins: energy below M1_closure_skip_threshold of the
-           ! most populated group of this species in this zone
-           clo_emin = M1_closure_skip_threshold*maxval(q_M1(k,i,1:number_groups,1))
            do j=1,number_groups
-              clo_skip = q_M1(k,i,j,1).lt.clo_emin
 
               if (h.eq.1) then !minus state
                  oneM1en = q_M1m(k,i,j,1,1)/q_M1m(k,i,j,1,1)
@@ -244,8 +237,6 @@ subroutine M1_closure
                  endif
 
                  err = abs(oneM1eddy_guess-oldprrguess)/oneM1eddy_guess
-                 ! empty bin: one evaluation from the previous Eddington factor
-                 if (clo_skip) err = 0.0d0
 
                  !error checking & fixing
                  if (count.gt.900) then

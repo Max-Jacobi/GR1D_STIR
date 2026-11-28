@@ -212,11 +212,6 @@ module GR1D_module
   logical :: include_energycoupling_imp
 
   character*80 :: M1closure
-  ! closure: bins whose energy is below this fraction of the zone's most
-  ! populated group (same species) get a single closure evaluation from the
-  ! previous Eddington factor instead of iterating to convergence (they carry
-  ! no energy; e.g. 1d-30). 1d-300 never triggers: the full iteration everywhere.
-  real*8 :: M1_closure_skip_threshold = 1.0d-300
   integer :: M1_testcase_number
   real*8 :: total_energy_radiated
   real*8 :: total_energy_absorped

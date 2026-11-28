@@ -214,8 +214,6 @@ subroutine input_parser
      endif
 
      call get_string_parameter('M1closure',M1closure)     
-     if(has_parameter('M1_closure_skip_threshold')) &
-          call get_double_parameter('M1_closure_skip_threshold',M1_closure_skip_threshold)
      call get_string_parameter('opacity_table',opacity_table)
      call get_integer_parameter('testcase',M1_testcase_number)
      if (M1_testcase_number.gt.0.and.initial_data.ne."M1test") stop "set initial_data to `M1test'"
