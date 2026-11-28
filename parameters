@@ -95,6 +95,7 @@ number_groups		=	18			#number of energy groups, limited
 opacity_table 		=	"NuLib_SFHo_rho82_temp85_ye51_ng18_ns3_Itemp85_Ieta81_version1.0_20210217.h5"
 number_eas		=	3			#number of opacity variables to read in
 M1closure		=	'ME'
+#M1_closure_skip_threshold = 1.0d-30	# closure: bins below this fraction of the zone's largest group (same species) skip the iteration (default 1d-300: off)
 testcase		=	0			#if you want a test case set this to the
 							#test case number, along with M1test as "initial_data"
 include_epannihil_kernels =	0			#for full nux thermal treatment
