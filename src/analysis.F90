@@ -317,6 +317,160 @@ subroutine get_binding_energy
 
 end subroutine get_binding_energy
 
+#if HAVE_NUC_EOS
+! Mass fractions and abar/zbar for the output. The nuc_eos table is only asked
+! where the composite EOS uses it (weight w > 0, same blend_weight as the EOS);
+! elsewhere they come from the network composition. In the blend window the
+! two are mixed with w, like every other blended quantity.
+subroutine fill_massfractions
+
+  use GR1D_module
+#ifdef HAVE_BURN
+  use composition, only: composition_massfracs
+#endif
+  implicit none
+
+  real*8 lrho,ltemp,lye,eosdummy(14),w_tab
+  real*8 xf(6)  ! n, p, alpha, heavy, abar, zbar from the network
+  integer i,keytemp,keyerr
+
+  keytemp = 1 !keep eps constant
+  keyerr = 0
+  w_tab = 1.0d0
+  do i=ghosts1+1,n1-ghosts1
+     lrho = rho(i)/rho_gf
+     ltemp = temp(i)
+     lye = ye(i)
+#ifdef HAVE_BURN
+     call blend_weight(ltemp*temp_mev_to_kelvin,lrho,w_tab)
+#endif
+     if (w_tab.gt.0.0d0) then
+        call nuc_eos_full(lrho,ltemp,lye,eosdummy(1),eosdummy(2),eosdummy(3), &
+             eosdummy(4),eosdummy(5),eosdummy(6),eosdummy(7),massfrac_a(i),massfrac_h(i), &
+             massfrac_n(i),massfrac_p(i),massfrac_abar(i),massfrac_zbar(i),eosdummy(8), &
+             eosdummy(9),eosdummy(10),eosdummy(11),keytemp,keyerr,eos_rf_prec)
+        if(keyerr.ne.0) then
+           write(6,*) "############################################"
+           write(6,*) "EOS PROBLEM in poststep analysis:"
+           write(6,*) "timestep number: ",nt
+           write(6,"(i4,1P10E15.6)") i,x1(i)/length_gf,lrho,ltemp,lye
+           stop "Shouldn't fair here...."
+        endif
+     else
+        massfrac_a(i) = 0.0d0
+        massfrac_h(i) = 0.0d0
+        massfrac_n(i) = 0.0d0
+        massfrac_p(i) = 0.0d0
+        massfrac_abar(i) = 0.0d0
+        massfrac_zbar(i) = 0.0d0
+     endif
+#ifdef HAVE_BURN
+     if (w_tab.lt.1.0d0) then
+        call composition_massfracs(Yion(:,i),xf(1),xf(2),xf(3),xf(4),xf(5),xf(6))
+        massfrac_n(i) = w_tab*massfrac_n(i) + (1.0d0-w_tab)*xf(1)
+        massfrac_p(i) = w_tab*massfrac_p(i) + (1.0d0-w_tab)*xf(2)
+        massfrac_a(i) = w_tab*massfrac_a(i) + (1.0d0-w_tab)*xf(3)
+        massfrac_h(i) = w_tab*massfrac_h(i) + (1.0d0-w_tab)*xf(4)
+        massfrac_abar(i) = w_tab*massfrac_abar(i) + (1.0d0-w_tab)*xf(5)
+        massfrac_zbar(i) = w_tab*massfrac_zbar(i) + (1.0d0-w_tab)*xf(6)
+     endif
+#endif
+  enddo
+
+end subroutine fill_massfractions
+#endif
+
+! Global energy budget and yields for the scalar output, Newtonian-style sums
+! over the interior non-atmosphere zones with the baryon mass of each zone
+! (mass1, which includes the GR volume factors). Results in erg and Msun.
+!   kinetic       1/2 dm v^2
+!   thermal       dm (eps - e_offset): eps without the mass-excess / rest-mass
+!                 reference part, i.e. the Helmholtz thermal energy
+!   gravitational -G m dm / r with the baryon mass inside the zone centre
+!   nuclear       dm e_offset, its decrease is the nuclear energy released
+! e_offset comes from the network composition, so thermal and nuclear are only
+! meaningful where the EOS uses that composition (not in the table regime).
+! Their sum is eps in any case.
+subroutine energy_analysis
+
+  use GR1D_module
+#ifdef HAVE_BURN
+  use composition, only: aion,zion
+#endif
+  implicit none
+
+  integer i,ini56,io16,isi28
+  real*8 vel,ekin,e_offset
+
+  call update_maxima   ! so the first output row is not 0
+
+  diag_ekin = 0.0d0
+  diag_eth = 0.0d0
+  diag_egrav = 0.0d0
+  diag_enuc = 0.0d0
+  diag_mni56 = 0.0d0
+  diag_mo16 = 0.0d0
+  diag_msi28 = 0.0d0
+  diag_munb = 0.0d0
+  diag_ekin_unb = 0.0d0
+  e_offset = 0.0d0
+
+#ifdef HAVE_BURN
+  ! 0 if the network does not have the species
+  ini56 = findloc(nint(aion).eq.56.and.nint(zion).eq.28,.true.,dim=1)
+  io16  = findloc(nint(aion).eq.16.and.nint(zion).eq.8,.true.,dim=1)
+  isi28 = findloc(nint(aion).eq.28.and.nint(zion).eq.14,.true.,dim=1)
+#endif
+
+  do i=ghosts1+1,n1-ghosts1
+     if (atmo(i).ne.0) cycle
+     if (GR) then
+        vel = v(i)
+     else
+        vel = v1(i)
+     endif
+     ekin = 0.5d0*mass1(i)*vel**2
+     diag_ekin = diag_ekin + ekin
+     diag_egrav = diag_egrav - mass(i)*mass1(i)/x1(i)
+#ifdef HAVE_BURN
+     if (eoskey.eq.3) then
+        call get_energy_offset(Yion(:,i),e_offset)   ! erg/g
+        if (ini56.gt.0) diag_mni56 = diag_mni56 + mass1(i)*aion(ini56)*Yion(ini56,i)
+        if (io16.gt.0) diag_mo16 = diag_mo16 + mass1(i)*aion(io16)*Yion(io16,i)
+        if (isi28.gt.0) diag_msi28 = diag_msi28 + mass1(i)*aion(isi28)*Yion(isi28,i)
+     endif
+#endif
+     diag_enuc = diag_enuc + mass1(i)*e_offset*eps_gf
+     diag_eth = diag_eth + mass1(i)*(eps(i) - e_offset*eps_gf)
+     ! unbound: outward and faster than the local escape speed
+     if (vel.gt.sqrt(2.0d0*mass(i)/x1(i))) then
+        diag_munb = diag_munb + mass1(i)
+        diag_ekin_unb = diag_ekin_unb + ekin
+     endif
+  enddo
+
+  diag_ekin = diag_ekin/energy_gf
+  diag_eth = diag_eth/energy_gf
+  diag_egrav = diag_egrav/energy_gf
+  diag_enuc = diag_enuc/energy_gf
+  diag_ekin_unb = diag_ekin_unb/energy_gf
+
+end subroutine energy_analysis
+
+! running maxima of central T, central rho and T anywhere [K, g/cm^3]
+subroutine update_maxima
+
+  use GR1D_module
+  implicit none
+  integer i
+
+  i = ghosts1+1
+  diag_tc_max = max(diag_tc_max,temp(i)*temp_mev_to_kelvin)
+  diag_rhoc_max = max(diag_rhoc_max,rho(i)/rho_gf)
+  diag_t_max = max(diag_t_max,maxval(temp(i:n1-ghosts1))*temp_mev_to_kelvin)
+
+end subroutine update_maxima
+
 subroutine map_envelope_binding_energy(lprofile_name)
   
   !this is the binding energy of the envelope not included in our grid

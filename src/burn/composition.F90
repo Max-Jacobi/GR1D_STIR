@@ -50,7 +50,7 @@ module composition
   real(8), allocatable, save :: nuclei_binding_energy(:), nuclei_mass_excess(:)
 
   public :: nspec, nspec_net, aion, zion, nuclei_binding_energy, nuclei_mass_excess
-  public :: composition_init, composition_set_free_nucleons
+  public :: composition_init, composition_set_free_nucleons, composition_massfracs
 
   ! Define a structure to hold the data
   type :: isotope
@@ -151,6 +151,30 @@ contains
     Y(nspec_net+1) = yn                  ! neutron slot (see composition_init order)
     Y(nspec_net+2) = yp                  ! proton  slot
   end subroutine composition_set_free_nucleons
+
+  ! ---------------------------------------------------------------------------
+  ! Mass-fraction diagnostics in the layout of the nuc_eos table: free neutrons,
+  ! free protons, he4, and everything heavier than he4 (xh), with abar/zbar the
+  ! number-averaged A and Z of those heavy nuclei (0 if there are none).
+  ! Species with A = 2,3 are in none of the four.
+  subroutine composition_massfracs(Y, xn, xp, xa, xh, abar, zbar)
+    real(8), intent(in)  :: Y(nspec)
+    real(8), intent(out) :: xn, xp, xa, xh, abar, zbar
+    logical :: heavy(nspec)
+
+    xn = sum(Y, mask=(nint(aion) == 1 .and. nint(zion) == 0))
+    xp = sum(Y, mask=(nint(aion) == 1 .and. nint(zion) == 1))
+    xa = sum(aion*Y, mask=(nint(aion) == 4 .and. nint(zion) == 2))
+    heavy = aion > 4.5d0
+    xh = sum(aion*Y, mask=heavy)
+    if (xh > 1.0d-30) then           ! Yion is floored at 1e-50, not at 0
+      abar = xh / sum(Y, mask=heavy)
+      zbar = sum(zion*Y, mask=heavy) / sum(Y, mask=heavy)
+    else
+      abar = 0.0d0
+      zbar = 0.0d0
+    end if
+  end subroutine composition_massfracs
 
   subroutine Get_BE_and_ME_given_species(A, Z, BE, ME, nisos)
 

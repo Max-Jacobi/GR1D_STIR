@@ -82,6 +82,13 @@ module GR1D_module
   real*8 binding_energy_total
   real*8 binding_energy_envelope
 
+  ! global energy/mass diagnostics (energy_analysis in analysis.F90), in erg,
+  ! Msun, K and g/cm^3. The last five are running values updated every step
+  real*8 :: diag_ekin,diag_eth,diag_egrav,diag_enuc
+  real*8 :: diag_mni56,diag_mo16,diag_msi28,diag_munb,diag_ekin_unb
+  real*8 :: diag_tc_max = 0.0d0, diag_rhoc_max = 0.0d0, diag_t_max = 0.0d0
+  real*8 :: diag_mass_out = 0.0d0, diag_ekin_out = 0.0d0
+
   integer accretion_radii(11)
   real*8 accretion_rates(11)
   real*8 accreted_mass(11)

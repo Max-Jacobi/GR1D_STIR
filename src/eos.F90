@@ -1358,12 +1358,18 @@ end subroutine eval_helm
 subroutine blend_weight(tk, xrho, w)
 
   use GR1D_module, only: T_eos_high, T_eos_low, eos_switch, rho_eos_low, rho_eos_high
+  use eosmodule, only: eos_rhomin
   implicit none
 
   real*8, intent(in)  :: tk, xrho
   real*8, intent(out) :: w
 
-  if (eos_switch .eq. 'rho') then
+  if (xrho .lt. eos_rhomin*1.2d0) then
+     ! table undefined, same rule as the regime decision in nuc_helm_eos_short
+     ! (which never gets here below this density, so this only serves the
+     ! diagnostics that ask for the weight directly)
+     w = 0.0d0
+  else if (eos_switch .eq. 'rho') then
      ! linear in log(rho), independent of T
      w = max(0.0d0, min(1.0d0, log(xrho/rho_eos_low)/log(rho_eos_high/rho_eos_low)))
   else if (tk .ge. T_eos_high) then
