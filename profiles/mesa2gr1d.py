@@ -13,6 +13,9 @@ import numpy as np
 
 # MESA r10398/r11123 constants (Marchant+ 2019), verified against dm = rho dV
 MSUN, RSUN = 1.9892e33, 6.9598e10
+# GR1D counts rho = m_Fe56 n_b (energy zero at the Fe56 mass per baryon), MESA rho = amu n_b.
+# Same baryon number means rho_GR1D = RS rho_MESA. The gravitating density rho (1 + eps) is then MESA's.
+RS = (931.49410 - 60.60716 / 56) / 931.49410
 MCUT = 1e-3    # Msun allowed outside the cut
 FAMB = 1e-3    # ambient density is at most this fraction of rho_cut ...
 MAMB = 1e-3    # ... and its mass inside the padded radius at most this [Msun]
@@ -66,8 +69,8 @@ print(f"ambient: rho = {rho_amb:.3e} g/cc, T = {TAMB:.1e} K, He4, out to {rpad:.
 print(f"         -> use grid_rmax = {nfac * rcut:.4e}, atmo_rho_abs_min <= {0.1 * rho_amb:.1e}")
 
 he = np.eye(len(NET))[0]
-cols = np.c_[np.r_[m_out[:n] - 0.5 * dm[:n], m_amb], np.r_[r[:n], r_amb], np.r_[T[:n], TAMB, TAMB],
-             np.r_[rho[:n], rho_amb, rho_amb], np.r_[v[:n], 0, 0], np.r_[ye[:n], 0.5, 0.5]]
+cols = np.c_[RS * np.r_[m_out[:n] - 0.5 * dm[:n], m_amb], np.r_[r[:n], r_amb], np.r_[T[:n], TAMB, TAMB],
+             RS * np.r_[rho[:n], rho_amb, rho_amb], np.r_[v[:n], 0, 0], np.r_[ye[:n], 0.5, 0.5]]
 X = np.vstack([X[:n], he, he])
 nz = len(cols)
 with open(out, "w") as f:
@@ -88,8 +91,8 @@ rs, rhs = rr[:-1] + x * np.diff(rr), rh[:-1] + x * np.diff(rh)
 f = 4 * np.pi * rs**2 * rhs
 mint = np.r_[0.0, np.cumsum((0.5 * (f[1:] + f[:-1]) * np.diff(rs, axis=0)).sum(0))]
 m_star = np.interp(rcut, rr, mint)
-err = m_star / mcut - 1
-print(f"check: int 4 pi r^2 rho dr (r < R_cut) = {m_star / MSUN:.6f} Msun, MESA {mcut / MSUN:.6f}, rel. diff {err:+.2e}")
+err = m_star / (RS * mcut) - 1
+print(f"check: int 4 pi r^2 rho dr (r < R_cut) = {m_star / MSUN:.6f} Msun, MESA x RS {RS * mcut / MSUN:.6f}, rel. diff {err:+.2e}")
 print(f"       ambient mass on the profile = {(mint[-1] - m_star) / MSUN:.3e} Msun"
       f" ({(np.interp(nfac * rcut, rr, mint) - m_star) / MSUN:.3e} inside grid_rmax)")
 print(f"       centre: T = {p[0, 3]:.4e} K, rho = {p[0, 4]:.4e} g/cc, Ye = {p[0, 6]:.6f}")
