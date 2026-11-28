@@ -300,6 +300,11 @@ subroutine input_parser
      call get_string_parameter('restart_file_name',restart_file_name)
      call get_logical_parameter('force_restart_dump',force_restart_output)
      if(do_turbulence) call get_logical_parameter('read_v_turb',read_v_turb)
+#ifdef HAVE_BURN
+     if(has_parameter('restart_keep_initial_composition')) &
+          call get_logical_parameter('restart_keep_initial_composition', &
+          restart_keep_initial_composition)
+#endif
   endif
 
 contains

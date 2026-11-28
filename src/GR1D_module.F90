@@ -437,6 +437,9 @@ module GR1D_module
   ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
   ! bounce with network_after_bounce) the network composition is only advected.
   logical :: do_network = .true.
+  ! restart from a file without a composition (written before Yion was
+  ! saved): continue with the progenitor's t = 0 composition instead of stopping
+  logical :: restart_keep_initial_composition = .false.
   logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
 #endif
 

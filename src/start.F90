@@ -116,13 +116,16 @@ subroutine start
   call hdf5_output_init()
 #ifdef HAVE_BURN
   ! one-shot per-species nuclear data so burn.h5 stands alone
-  ! (mass excess is the NUCLEAR mass excess: Z*m_e already subtracted)
+  ! (mass excess is the NUCLEAR mass excess: Z*m_e already subtracted);
+  ! already in burn.h5 when a restart appends to the earlier output
+  if (.not.hdf5_appending) then
   call hdf5_initialize()
   call hdf5_write_burn_root_dataset_1d("burn_A", aion, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_Z", zion, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_binding_energy", nuclei_binding_energy, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_mass_excess", nuclei_mass_excess, nspec)
   call hdf5_finalize()
+  endif
 #endif
 #endif
   !setup dumping variables
@@ -186,6 +189,8 @@ subroutine start
   if (do_restart) then
      write(*,*) "Doing restart: ", restart_file_name
      call restart_init_h5
+     ! ye_prev feeds dyedt_hydro (output) on the first step
+     ye_prev = ye
      !warning, this will adjust out put times
      if (force_restart_output) then
         tdump_restart = time+dtout_restart

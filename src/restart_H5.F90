@@ -4,6 +4,9 @@ subroutine restart_output_h5
   use GR1D_module
   use hdf5
   use nulibtable
+#ifdef HAVE_BURN
+  use composition, only: nspec, aion, zion
+#endif
 #if HAVE_LEAK_ROS
   use leakage_rosswog, only : leak_tau, have_old_tau
 #endif
@@ -93,6 +96,17 @@ subroutine restart_output_h5
   call h5dcreate_f(file_id, "dt", H5T_NATIVE_DOUBLE, dspace_id,&
        & dset_id, error)
   call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dt, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error  
+
+  ! restart files are written after SetTimeStep has already computed the dt
+  ! of the coming step from dtp: save dtp too, so the restart can redo that
+  ! step of SetTimeStep exactly (see restart_init_h5)
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "dtp", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dtp, dims1, error)
   call h5dclose_f(dset_id, error)
   call h5sclose_f(dspace_id, error)
   cerror = cerror + error  
@@ -658,6 +672,39 @@ subroutine restart_output_h5
 
   endif
 
+#ifdef HAVE_BURN
+  ! composition (evolved state) and the species it refers to (A, Z), so a
+  ! restart can check it is read back into the same network
+  rank=2
+  dims2(1) = nspec
+  dims2(2) = n1
+  call h5screate_simple_f(rank, dims2, dspace_id, error)
+  call h5dcreate_f(file_id, "Yion", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  rank=1
+  dims1(1) = nspec
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "Yion_A", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, aion, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "Yion_Z", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, zion, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+#endif
+
   if (cerror.ne.0) then
      write(*,*) "We have errors on writing HDF5 restart file", cerror
      stop
@@ -702,6 +749,9 @@ subroutine restart_init_h5
   use GR1D_module
   use nulibtable
   use hdf5
+#ifdef HAVE_BURN
+  use composition, only: nspec, aion, zion
+#endif
 #if HAVE_LEAK_ROS
   use leakage_rosswog, only : leak_tau,have_old_tau
 #endif
@@ -720,6 +770,13 @@ subroutine restart_init_h5
   integer(SIZE_T) attrlen
   
   integer(HSIZE_T) dims1(1), dims2(2), dims3(3), dims4(4)
+  logical :: dtp_there
+#ifdef HAVE_BURN
+  logical :: yion_there
+  integer(HSIZE_T) fdims(2), fmaxdims(2)
+  real*8, allocatable :: A_file(:), Z_file(:)
+  integer :: k
+#endif
 
   cerror = 0
 
@@ -762,6 +819,18 @@ subroutine restart_init_h5
   call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dt,dims1,error)
   call h5dclose_f(dset_id,error)
   cerror = cerror + error
+
+  ! The saved dt was already computed for the coming step.  SetTimeStep runs
+  ! again before that step and limits dt to 1.05*(incoming dt), so start it
+  ! from the step before (dtp): it then reproduces the saved dt instead of
+  ! growing it a second time.  Files without dtp keep the old behaviour.
+  call h5lexists_f(file_id, "dtp", dtp_there, error)
+  if (dtp_there) then
+     call h5dopen_f(file_id,"dtp",dset_id,error)
+     call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dt,dims1,error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+  endif
 
   call h5dopen_f(file_id,"nt",dset_id,error)
   call h5dread_f(dset_id,H5T_NATIVE_INTEGER,nt,dims1,error)
@@ -1070,6 +1139,12 @@ subroutine restart_init_h5
   call h5dclose_f(dset_id,error) 
   cerror = cerror + error
 
+  ! written by restart_output_h5; read so the output at restart time has it
+  call h5dopen_f(file_id, "entropy", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, entropy, dims1, error)
+  call h5dclose_f(dset_id,error) 
+  cerror = cerror + error
+
   call h5dopen_f(file_id, "ye", dset_id, error)
   call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, ye, dims1, error)
   call h5dclose_f(dset_id,error) 
@@ -1161,6 +1236,64 @@ subroutine restart_init_h5
      cerror = cerror + error
 
   endif
+
+#ifdef HAVE_BURN
+  ! composition: the evolved Yion replaces the one `problem` mapped from the
+  ! progenitor.  Files written before Yion was saved stop the run unless
+  ! restart_keep_initial_composition is set.
+  call h5lexists_f(file_id, "Yion", yion_there, error)
+  if (yion_there) then
+     call h5dopen_f(file_id, "Yion", dset_id, error)
+     call h5dget_space_f(dset_id, dspace_id, error)
+     call h5sget_simple_extent_dims_f(dspace_id, fdims, fmaxdims, error)
+     call h5sclose_f(dspace_id, error)
+     call h5dclose_f(dset_id, error)
+     if (fdims(1).ne.nspec .or. fdims(2).ne.n1) then
+        write(*,*) "restart: Yion in the file has shape", fdims, &
+             " but this run has nspec, n1 =", nspec, n1
+        stop "restart file was written with a different network or grid"
+     endif
+     allocate(A_file(nspec), Z_file(nspec))
+     dims1(1) = nspec
+     call h5dopen_f(file_id, "Yion_A", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, A_file, dims1, error)
+     call h5dclose_f(dset_id, error)
+     cerror = cerror + error
+     call h5dopen_f(file_id, "Yion_Z", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Z_file, dims1, error)
+     call h5dclose_f(dset_id, error)
+     cerror = cerror + error
+     do k=1,nspec
+        if (A_file(k).ne.aion(k) .or. Z_file(k).ne.zion(k)) then
+           write(*,*) "restart: species", k, " is (A,Z) =", A_file(k), Z_file(k), &
+                " in the file but", aion(k), zion(k), " in this run"
+           stop "restart file was written with a different network (species differ)"
+        endif
+     enddo
+     deallocate(A_file, Z_file)
+     dims2(1) = nspec
+     dims2(2) = n1
+     call h5dopen_f(file_id, "Yion", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
+     call h5dclose_f(dset_id, error)
+     cerror = cerror + error
+     write(*,*) "restart: composition (Yion) restored"
+  else if (restart_keep_initial_composition) then
+     write(*,*) "##########################################################"
+     write(*,*) "WARNING: the restart file has no composition (Yion), it was"
+     write(*,*) "written before compositions were saved.  Continuing with the"
+     write(*,*) "composition mapped from the progenitor at t = 0"
+     write(*,*) "(restart_keep_initial_composition = 1): burning and NSE"
+     write(*,*) "changes before the restart are lost."
+     write(*,*) "##########################################################"
+  else
+     write(*,*) "The restart file has no composition (Yion): it was written"
+     write(*,*) "before compositions were saved.  Restarting would use the"
+     write(*,*) "progenitor's t = 0 composition.  To accept that, set"
+     write(*,*) "   restart_keep_initial_composition = 1"
+     stop "restart file without composition (see message above)"
+  endif
+#endif
 
   if (cerror.ne.0) then
      write(*,*) "Error(s) reading in HDF5 restart file", cerror

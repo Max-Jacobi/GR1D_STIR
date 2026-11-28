@@ -23,6 +23,7 @@ module hdf5_output_utils
   public :: hdf5_finalize
   public :: hdf5_write_metadata
   public :: hdf5_output_init
+  public :: hdf5_appending
   public :: hdf5_open_xg_file
   public :: hdf5_close_xg_file
   public :: hdf5_open_dat_file
@@ -49,6 +50,9 @@ module hdf5_output_utils
   integer(HID_T), save :: dat_scalars_group_id = -1
   logical, save :: xg_file_open = .false.
   logical, save :: dat_file_open = .false.
+  ! .true. when a restart found the output files of the earlier run and
+  ! appends to them instead of creating new ones (hdf5_output_init)
+  logical, save :: hdf5_appending = .false.
 
 #ifdef HAVE_BURN
   character(len=1024), save :: burn_file_path = ""
@@ -925,8 +929,35 @@ contains
 #ifdef HAVE_BURN
    use composition, only: nspec, nspec_net
 #endif
+    logical :: have_xg, have_dat, have_burn
+
     ! Initialize HDF5 library
     call hdf5_initialize()
+
+    ! On a restart, keep the earlier run's output and append to it (the append
+    ! routines create-or-extend their datasets).  Only when every file is
+    ! there; otherwise start new files as for a fresh run.
+    hdf5_appending = .false.
+    if (do_restart) then
+       inquire(file=trim(adjustl(outdir))//"/xg.h5", exist=have_xg)
+       inquire(file=trim(adjustl(outdir))//"/dat.h5", exist=have_dat)
+       have_burn = .true.
+#ifdef HAVE_BURN
+       inquire(file=trim(adjustl(outdir))//"/burn.h5", exist=have_burn)
+#endif
+       hdf5_appending = have_xg .and. have_dat .and. have_burn
+    endif
+    if (hdf5_appending) then
+       xg_file_path = trim(adjustl(outdir))//"/xg.h5"
+       dat_file_path = trim(adjustl(outdir))//"/dat.h5"
+#ifdef HAVE_BURN
+       burn_file_path = trim(adjustl(outdir))//"/burn.h5"
+#endif
+       write(*,*) "HDF5 output: restart, appending to the existing files in ", &
+            trim(adjustl(outdir))
+       call hdf5_finalize()
+       return
+    endif
 
     ! Create output files
     call hdf5_create_output_files(outdir)

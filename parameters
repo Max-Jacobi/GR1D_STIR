@@ -80,6 +80,7 @@ dtout_restart		=	0.005d0		# restart output frequency in time
 do_restart 		= 	0
 restart_file_name	=	""
 read_v_turb             =       0               # 1 if you are restarting from a simulation that includes turbulence, 0 otherwise
+#restart_keep_initial_composition = 0	# HAVE_BURN: 1 restarts from a file without composition (written before Yion was saved) using the t = 0 composition
 force_restart_dump	=	0		# keep this 0 to maintain output frequency, 1 forces output at start
 
 ########## M1 settings ##########
