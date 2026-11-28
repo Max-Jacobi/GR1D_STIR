@@ -32,7 +32,7 @@ subroutine eos_full(i,xrhoi,    &
   integer, intent(out)  :: keyerr
 
   real*8 :: xrho, xenr
-  
+  integer :: atmo_next
 
   ! convert to CGS:
   xrho = xrhoi/rho_gf
@@ -173,11 +173,14 @@ subroutine eos_full(i,xrhoi,    &
      endif
      if(keyerr.eq.667) then
         if(i.ne.n1) then
-           if(atmo(i+1).ne.0) then
-              atmo(i) = 1
+           ! atmo(i+1) belongs to another zone: atomic, as in eos(), since the
+           ! zone loops calling eos_full run threaded (atmos_eos writes atmo(i)
+           ! atomically)
+           !$omp atomic read
+           atmo_next = atmo(i+1)
+           if(atmo_next.ne.0) then
               call atmos_eos(i,xrhoi,xprs,xenri,xcs2)
               keyerr = 0
-              stop "eh"
            endif
         endif
      endif

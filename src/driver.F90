@@ -282,8 +282,6 @@ subroutine PrintTimers
   print '(A,F16.4)', '  M1 (cons. update)    = ', timer_M1cons
   print '(A,F16.4)', '  M1 (neutrinos only)  = ', total_M1
   print '(A,F16.4)', '  M1                   = ', timer_M1
-  print '(A,F16.4)', '  EOS full             = ', timer_eosf
-  print '(A,F16.4)', '  EOS short            = ', timer_eoss
   print '(A,F16.4)', '  Hydro                = ', timer_hydro
   print '(A,F16.4)', '  con2prim             = ', timer_c2p
   print '(A,F16.4)', '  con2GR               = ', timer_c2GR
