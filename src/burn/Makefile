@@ -29,8 +29,8 @@ LAPACKDIR ?=
 LAPACKLIBS ?= -llapack -lblas
 
 # Source files and objects
-BURN_SOURCES = burn.F90 composition.F90 nse.F90
-BURN_OBJECTS = burn.o composition.o nse.o
+BURN_SOURCES = burn.F90 composition.F90 nse.F90 sneut5.F90
+BURN_OBJECTS = burn.o composition.o nse.o sneut5.o
 
 # pynucnet network objects
 NETWORK_SUBDIR = pynucnet
