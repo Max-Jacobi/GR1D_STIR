@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MESA profile (approx21) -> GR1D .short profile + <out>_compo (aprox13).
 
-usage: python3 mesa2gr1d.py <mesa_profile> <out> [--rmax-factor N]
+usage: python3 mesa2gr1d.py <mesa_profile> <out> [--rmax-factor N] [--match-pressure <helm_check exe>]
 
 The star is cut where the mass outside drops below 1e-3 Msun and padded with a
 cold, constant-density He4 ambient medium out to 1.1 N R_cut, so that a grid
@@ -29,6 +29,8 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 nfac = float(sys.argv[sys.argv.index("--rmax-factor") + 1]) if "--rmax-factor" in sys.argv else 20.0
 if "--rmax-factor" in sys.argv:
     args.remove(sys.argv[sys.argv.index("--rmax-factor") + 1])
+if "--match-pressure" in sys.argv:
+    args.remove(sys.argv[sys.argv.index("--match-pressure") + 1])
 src, out = args
 
 mstar = float(np.genfromtxt(src, skip_header=1, max_rows=1, names=True)["star_mass"])
@@ -53,6 +55,24 @@ print(f"total folded mass      {sum((d[s] * dm).sum() for s in FOLD) / MSUN:10.3
 print(f"max |sum X - 1| before renormalisation {abs(X.sum(1) - 1).max():.1e}")
 X /= X.sum(1)[:, None]
 print(f"max |Ye(aprox13)=0.5 - Ye(MESA)| = {abs(0.5 - ye).max():.2e}  (MESA ye is written to the profile)")
+
+# --match-pressure <exe>: MESA's EOS and GR1D's Helmholtz differ by up to 1.5e-3 in P at the same (rho, T).
+# A star at <Gamma1> = 4/3 amplifies that, so optionally shift T until Helmholtz returns MESA's pressure.
+# <exe> reads "rho T abar zbar" lines and prints P first on each line (winnet_tests/helm_check).
+if "--match-pressure" in sys.argv:
+    import subprocess
+    A = np.array([float(s.lstrip("abcdefghijklmnopqrstuvwxyz")) for s in NET])
+    abar = 1 / (X / A).sum(1)
+    def helm(T):
+        o = subprocess.run([sys.argv[sys.argv.index("--match-pressure") + 1]], capture_output=True, text=True, check=True,
+                           input="".join(f"{a:.15e} {b:.15e} {c:.15e} {0.5*c:.15e}\n" for a, b, c in zip(rho, T, abar))).stdout
+        return np.array([l.split()[0] for l in o.splitlines() if l[:5].strip()[:1].isdigit()], float)
+    T0 = T.copy()
+    for _ in range(6):   # Newton with a numerical dlnP/dlnT
+        P = helm(T)
+        T = T * (1 + (10 ** d["logP"] / P - 1) / ((helm(T * 1.001) / P - 1) / 1e-3))
+    print(f"pressure match: max |P/P_MESA - 1| = {abs(helm(T) / 10 ** d['logP'] - 1).max():.1e},"
+          f" T shifted by {(T / T0 - 1).min():+.2e} .. {(T / T0 - 1).max():+.2e}, centre {T[0] / T0[0] - 1:+.2e}")
 
 # cut: keep all zones whose outer face has at most MCUT outside
 n = np.searchsorted(m_out, m_out[-1] - MCUT * MSUN) + 1
