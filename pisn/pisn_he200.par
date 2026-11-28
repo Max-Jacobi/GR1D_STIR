@@ -52,6 +52,8 @@ hybridgamma2		=	2.40d0		# hybrid gamma_th
 helm_table_name   = "src/helmeos/helm_table.dat"
 track_free_nucleons = 1		# track inert free n,p so NSE/composition can carry Ye/=0.5 (set 0 for networks that already include n,p, e.g. aprox19)
 eos_switch        = "rho"	# EOS regime by density, 1d8-1d9 g/cc is never reached: pure Helmholtz
+do_thermal_nu		=	1	# thermal neutrino losses (sneut5), local sink
+burn_dt_frac		=	0.05d0	# max fractional thermal energy change per step from burning and cooling
 eos_offset_rho    = 1.0d8	# transition density [g/cc] where the Helmholtz<->nuc_eos energy offset is matched
 
 ####### Output parameters #######
