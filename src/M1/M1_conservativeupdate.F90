@@ -116,6 +116,8 @@ subroutine M1_conservativeupdate(dts)
   !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,eosdummy) &
   !$omp reduction(+:total_net_deintdt)
   do k=ghosts1+1,n1-ghosts1
+     ! (the Kastaun con2prim already left the zone at its final EOS state)
+     if (.not.c2p_state_complete) then
      keyerr = 0
      keytemp = 0
      call eos_full(k,rho(k),temp(k),ye(k),eps(k),press(k),pressth(k), & 
@@ -135,6 +137,7 @@ subroutine M1_conservativeupdate(dts)
         write(6,*) "EOS PROBLEM in M1_conservativeupdate:"
         write(6,*) "timestep number: ",nt
         write(6,"(i4,1P10E15.6)") k,x1(k),rho(k)/rho_gf,temp(k),eps(k)/eps_gf,ye(k)
+     endif
      endif
 
      if (eps(k).gt.oldeps_forheat(k)) then

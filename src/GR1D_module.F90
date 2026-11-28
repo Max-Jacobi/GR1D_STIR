@@ -127,6 +127,13 @@ module GR1D_module
   ! interface velocities and, for turbulent mixing, pressp/rhop up to
   ! M1_imaxradii, so the interface EOS is reduced to that (reconstruct.F90)
   logical :: reconstruct_for_m1 = .false.
+  ! primitive recovery: 'kastaun' (con2prim_grmhd, GR non-rotating only;
+  ! threaded, derivative-free) or 'romero' (con2prim_1, all cases). Kastaun
+  ! falls back to con2prim_1 for Newtonian or rotating runs.
+  character*16 :: con2prim_method = 'kastaun'
+  ! set by con2prim: .true. when it also left press/temp/cs2/entropy/... at the
+  ! final state (Kastaun), so the eos_full sweeps after it are skipped
+  logical :: c2p_state_complete = .false.
   logical :: fake_neutrinos = .false.
   logical :: do_nupress = .false.
   logical :: do_ye_of_rho = .false.

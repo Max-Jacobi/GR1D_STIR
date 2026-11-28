@@ -33,6 +33,7 @@ reconstruction_method	=	"ppm"		# "tvd", "pc","ppm"
 ppm_origin_TVD		=	5		
 tvd_limiter		=	"MC"		# MC, minmod,
 flux_type		= 	"HLLE"		# HLLE
+con2prim_method		=	"kastaun"	# kastaun (threaded, GR non-rotating; others fall back to romero) or romero
 
 ####### EOS parameters #######
 eoskey			=	3		# hybrid: 1

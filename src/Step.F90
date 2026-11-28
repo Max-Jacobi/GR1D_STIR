@@ -331,7 +331,9 @@ subroutine Step(dts)
      call ApplyEOS_limits_everywhere
 
      ! eos update, eps fixed, find temp,entropy,cs2 etc. (zones independent:
-     ! threaded)
+     ! threaded). Not needed after the Kastaun con2prim, which already left
+     ! the zones at their final EOS state.
+     if (.not.c2p_state_complete) then
      !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,itc,epsin0,eosdummy)
      do i=ghosts1+1,n1-ghosts1
         keyerr = 0
@@ -385,6 +387,7 @@ subroutine Step(dts)
         endif
      enddo
      !$omp end parallel do
+     endif
      
      !GR gravity updates that rely on primitive variables
      if (GR.and.gravity_active) then

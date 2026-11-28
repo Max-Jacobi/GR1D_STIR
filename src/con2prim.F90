@@ -8,8 +8,15 @@ subroutine con2prim
   real*8 :: t1, t2
 
   CALL GetThisTime(t1)
-  ! standard GR1D solver. con2prim_grmhd (Kastaun) is kept below, unused
-  call con2prim_1
+  if (con2prim_method.eq.'kastaun' .and. GR .and. .not.do_rotation) then
+     ! Kastaun master-variable solve (threaded); also completes the EOS state
+     call con2prim_grmhd
+     c2p_state_complete = .true.
+  else
+     ! Romero pressure iteration: all cases (Newtonian, rotating)
+     call con2prim_1
+     c2p_state_complete = .false.
+  endif
   CALL GetThisTime(t2)
   timer_c2p = timer_c2p + (t2 - t1)
 
@@ -796,8 +803,8 @@ subroutine con2prim_grmhd
   ! private host frame for the per-zone constants: OpenMP private clauses do
   ! NOT apply to host-associated references inside contained procedures, so
   ! the hat-functions must not live in the loop's own host scope.
-  ! schedule(dynamic): per-zone cost varies wildly (closed-form rest branch
-  ! vs. many tabulated-EOS root-finds in the Newton solve).
+  ! schedule(dynamic): per-zone cost varies (closed-form rest branch vs. a
+  ! few tabulated-EOS inversions in the master solve).
   !$omp parallel do schedule(dynamic)
   do i=iminb,imaxb
      call con2prim_grmhd_zone(i)
@@ -824,6 +831,17 @@ end subroutine con2prim_grmhd
 ! loop: the per-zone constants below are locals of THIS call, and the
 ! contained hat-functions reach them through host association -- which always
 ! binds to the host's own (per-call, hence per-thread) frame.
+!
+! Cost: the master function f(mu) needs one EOS call (a temperature inversion)
+! per evaluation, so the solve is built to need few of them:
+!  - start from the zone's previous state, mu = 1/(h W), which changes little
+!    from one step to the next;
+!  - a safeguarded secant iteration (one evaluation per step) inside the
+!    bracket (0, mu_plus], bisecting whenever a step would leave it;
+!  - mu_plus in closed form (B = 0) with a tight enthalpy floor h_0.
+! The zone's state is completed with one eos_full call at the root, which sets
+! press, temp, cs2, entropy and the composition outputs as the eos_full sweeps
+! after con2prim used to (they are skipped when this solver is used).
 subroutine con2prim_grmhd_zone(i)
 
   use GR1D_module
@@ -840,26 +858,37 @@ subroutine con2prim_grmhd_zone(i)
 #endif
 
   integer it
-  integer keytemp, keyerr
 
   ! per-zone constants (fixed during the mu solve; seen by the contained
   ! hat-functions through host association)
-  real*8 :: D, q_K, r, r2, Ye_fix
+  real*8 :: D, q_K, r, r2
   real*8 :: B_i, B_cons_r, B_cons2, rdotB, B_cons2r2_perp
   real*8 :: h_0, v0_2
 
   ! solver locals
-  real*8 :: mu_plus, mu_root, pp, discrim
-  real*8 :: lo, hi, mid
-  real*8 :: fa, fb, fmu, fmu2, dmu, df, munew
-  real*8 :: a_il, b_il
-  logical :: converged
+  real*8 :: mu_plus, mu_root, mu_guess, h_old, discrim
+  real*8 :: lo, hi, mu_a, mu_b, f_a, f_b, mu_n, fcap
+  logical :: converged, hi_known
 
-  integer, parameter :: nrmax = 200      ! Newton-Raphson iteration cap
-  integer, parameter :: ilmax = 200      ! Illinois iteration cap
-  real*8,  parameter :: ftol  = 1.0d-11  ! residual tolerance on f(mu)
+  integer, parameter :: maxit = 100       ! secant/bisection iterations
+  real*8,  parameter :: ftol  = 1.0d-11   ! |f| < ftol*mu   (f ~ mu - 1/(hW))
+  real*8,  parameter :: xtol  = 1.0d-13   ! |dmu| < xtol*mu
 
-     ! D == 0: nothing to recover, zero everything and skip the solve.
+     ! Ye is fixed for the whole solve; composition / turbulence as con2prim_1.
+     if (q(i,1).ne.0.0d0) then
+        ye(i) = q(i,4)/q(i,1)
+#ifdef HAVE_BURN
+        do k=1,nspec
+           Yion(k,i) = max(q(i,6+k)/q(i,1), 1.0d-50)
+        enddo
+#endif
+        if (activate_turbulence) then
+           v_turb(i) = sqrt(q(i,6)/q(i,1))
+        endif
+     endif
+
+     ! D == 0: nothing to recover, zero everything (the final EOS call then
+     ! takes the zone to the atmosphere, as the old eos_full sweep did).
      if (q(i,1).eq.0.0d0) then
         v1(i)  = 0.0d0
         v(i)   = 0.0d0
@@ -867,19 +896,13 @@ subroutine con2prim_grmhd_zone(i)
         eps(i) = 0.0d0
         press(i) = 0.0d0
         W(i)   = 1.0d0
+        call final_eos_state
         return
      endif
 
-     ! Ye is fixed for the whole solve; composition / turbulence as con2prim_1.
-     ye(i) = q(i,4)/q(i,1)
-#ifdef HAVE_BURN
-     do k=1,nspec
-        Yion(k,i) = max(q(i,6+k)/q(i,1), 1.0d-50)
-     enddo
-#endif
-     if (activate_turbulence) then
-        v_turb(i) = sqrt(q(i,6)/q(i,1))
-     endif
+     ! table limits (limit_EoS_table): clamp the fixed ye and the temperature
+     ! seed before any EOS call
+     call ApplyEOS_limits_zone(i)
 
      ! atmosphere reset (cf. con2prim_1): forces a static, zero-momentum state,
      ! which then routes to the closed-form rest branch just below.
@@ -890,26 +913,14 @@ subroutine con2prim_grmhd_zone(i)
         W(i)   = 1.0d0
      endif
 
-     ! Static, no radial momentum: closed-form rest branch (cheaper than the
-     ! root-find and matches con2prim_1).  The Kastaun solve also handles this.
+     ! Static, no radial momentum: closed-form rest branch.
      if (q(i,2).eq.0.0d0) then
         v1(i)  = 0.0d0
         v(i)   = 0.0d0
         W(i)   = 1.0d0
         rho(i) = q(i,1)/X(i)
         eps(i) = (q(i,3)+q(i,1)-q(i,1)/X(i))/rho(i)
-        keytemp = 0
-        ! Note: no hard eps floor here -- with the composite EOS eps may carry a
-        ! (possibly negative) nuclear zero-point offset; ApplyEOS_limits + the
-        ! EOS keyerr path handle out-of-range states.
-        call ApplyEOS_limits_zone(i)
-        call eos(i,rho(i),temp(i),ye(i),eps(i),pp,keytemp,keyerr,1,eoskey,eos_rf_prec)
-        if (keyerr.ne.0) then
-           write(6,*) "con2prim_grmhd: EOS error (rest branch)", i, &
-                rho(i)/rho_gf, temp(i), ye(i), eps(i)/eps_gf
-           stop "con2prim_grmhd: Problem with EOS (rest)"
-        endif
-        press(i) = pp
+        call final_eos_state
         return
      endif
 
@@ -922,7 +933,6 @@ subroutine con2prim_grmhd_zone(i)
      q_K = (q(i,3)+q(i,1)-q(i,1)/X(i))/D            ! = tau/D
      r   = X(i)*q(i,2)/q(i,1)                       ! = S_r/D  (only non-zero component)
      r2  = r*r
-     Ye_fix = ye(i)
 
      ! Magnetic field: identically zero in GR1D, but computed for clarity so the
      ! hat-functions below are the genuine GRMHD expressions.
@@ -932,107 +942,99 @@ subroutine con2prim_grmhd_zone(i)
      rdotB          = r*B_cons_r                    ! Euclidean dot, = 0
      B_cons2r2_perp = B_cons2*r2 - rdotB**2         ! = 0
 
-     ! Enthalpy floor h_0 > 0.  It must be a true lower bound
-     ! on the specific enthalpy h = 1 + eps + p/rho for the bracket to contain
-     ! the root; a smaller value is conservative (wider mu interval).  For the
-     ! analytic EOS (ideal/poly/hybrid) h >= 1, so h_0 = 1 is exact.  For the
-     ! tabulated/composite EOS eps may carry a small (possibly negative) nuclear
-     ! zero-point offset, so a small strictly-positive floor is used.
+     ! Enthalpy floor h_0 > 0: a true lower bound on h = 1 + eps + p/rho keeps
+     ! the root inside (0, mu_plus]; a larger h_0 gives a tighter bracket.
+     ! Analytic EOS: h >= 1.  Tabulated / composite EOS: eps is measured from
+     ! the amu per baryon (GR1D_module), so bound matter has eps >= ~ -1e-2
+     ! (nuclear matter ~ -9e-3, iron ~ -1.4e-3) and h > 0.99; 0.9 is safe.
      if (eoskey.eq.1 .or. eoskey.eq.2 .or. eoskey.eq.4) then
         h_0 = 1.0d0
      else
-        h_0 = 1.0d-2
+        h_0 = 0.9d0
      endif
-     v0_2 = r2/(h_0**2 + r2)                        ! velocity cap v0^2 (precomputed)
+     v0_2 = r2/(h_0**2 + r2)                        ! velocity cap v0^2
 
      ! ----------------------------------------------------------------------
-     ! (ii) Bracket: upper bound mu_plus = root of f_a(mu) in (0, 1/h_0],
-     !      f_a(mu) = mu*sqrt(h_0^2 + r_bar2(mu)) - 1   (Kastaun eq. 59).
-     !      f_a is monotone increasing there (f_a(0) = -1 < 0, f_a(1/h_0) >= 0)
-     !      and needs no EOS call, so a short bisection is robust and cheap.
+     ! (ii) Bracket: mu_plus = root of f_a(mu) = mu*sqrt(h_0^2 + r_bar2(mu)) - 1
+     !      (Kastaun eq. 59).  With B = 0, r_bar2 = r2 and the root is closed
+     !      form.  (For B /= 0 f_a is monotone and a bisection would do.)
      ! ----------------------------------------------------------------------
-     lo = 0.0d0
-     hi = 1.0d0/h_0
-     do it=1,100
-        mid = 0.5d0*(lo+hi)
-        if (fbracket(mid) .gt. 0.0d0) then
-           hi = mid
-        else
-           lo = mid
-        endif
-        if (hi-lo .le. 1.0d-15*hi) exit
-     enddo
-     mu_plus = hi
+     mu_plus = 1.0d0/sqrt(h_0**2 + r2)
 
      ! ----------------------------------------------------------------------
-     ! (iii) Master solve: root of f(mu) in (0, mu_plus]  (Kastaun eq. 62).
-     !       f(mu) = mu - 1/(nu + mu*r_bar2(mu)),  nu = max(vA(mu), vB(mu)).
-     !       f changes sign on (0, mu_plus], so the root is bracketed.  Use
-     !       Newton-Raphson (numerical derivative -> stays EOS-derivative-free)
-     !       and fall back to the Illinois method if NR leaves the bracket or
-     !       fails to converge.
+     ! (iii) Master solve: root of f(mu) in (0, mu_plus]  (Kastaun eq. 62),
+     !       f(mu) = mu - 1/(nu + mu*r_bar2(mu)).  f < 0 near mu = 0 and, since
+     !       h >= h_0, f(mu_plus) >= 0, so the root is bracketed.  Safeguarded
+     !       secant from the previous state's mu = 1/(h W); bisect whenever a
+     !       step leaves the current bracket.  f(mu_plus) is only evaluated if
+     !       the iteration runs up against the cap.
      ! ----------------------------------------------------------------------
-     fb = fmaster(mu_plus)
-     if (fb .le. 0.0d0) then
-        ! root is at (or beyond) the velocity cap -> take the cap.
-        mu_root = mu_plus
+     h_old = 1.0d0 + eps(i) + press(i)/rho(i)
+     mu_guess = 1.0d0/(h_old*W(i))
+     if (.not.(mu_guess.gt.0.0d0 .and. mu_guess.lt.mu_plus)) mu_guess = 0.5d0*mu_plus
+
+     lo = 0.0d0                  ! f(lo) < 0
+     hi = mu_plus                ! f(hi) >= 0 (assumed until evaluated)
+     hi_known = .false.
+     converged = .false.
+
+     mu_a = mu_guess
+     f_a = fmaster(mu_a)
+     call update_bracket(mu_a, f_a)
+     ! second point: one fixed-point step (f' ~ 1 for this master function)
+     mu_b = mu_a - f_a
+     if (.not.(mu_b.gt.lo .and. mu_b.lt.hi)) mu_b = 0.5d0*(lo+hi)
+     mu_root = mu_a
+     if (abs(f_a) .lt. ftol*mu_a) then
+        converged = .true.
      else
-        ! --- Newton-Raphson ---
-        mu_root   = 0.5d0*mu_plus
-        converged = .false.
-        do it=1,nrmax
-           fmu = fmaster(mu_root)
-           if (abs(fmu) .lt. ftol) then
+        do it=1,maxit
+           f_b = fmaster(mu_b)
+           call update_bracket(mu_b, f_b)
+           mu_root = mu_b
+           if (abs(f_b) .lt. ftol*mu_b) then
               converged = .true.
               exit
            endif
-           dmu  = max(1.0d-8*mu_root, 1.0d-14)
-           fmu2 = fmaster(mu_root+dmu)
-           df   = (fmu2-fmu)/dmu
-           if (df .eq. 0.0d0) exit
-           munew = mu_root - fmu/df
-           if (munew .le. 0.0d0 .or. munew .gt. mu_plus) exit   ! left the bracket
-           mu_root = munew
-        enddo
-
-        ! --- Illinois (modified regula-falsi) fallback on [0, mu_plus] ---
-        if (.not. converged) then
-           a_il = 0.0d0
-           b_il = mu_plus
-           fa   = fmaster(a_il)
-           fb   = fmaster(b_il)
-           munew = b_il
-           do it=1,ilmax
-              munew = b_il - fb*(b_il-a_il)/(fb-fa)
-              fmu   = fmaster(munew)
-              if (fmu*fb .lt. 0.0d0) then
-                 a_il = b_il
-                 fa   = fb
-              else
-                 fa = 0.5d0*fa            ! Illinois weighting
-              endif
-              b_il = munew
-              fb   = fmu
-              if (abs(fmu) .lt. ftol .or. &
-                   abs(b_il-a_il) .le. 1.0d-13*abs(b_il)) exit
-           enddo
-           mu_root = munew
-           if (abs(fmaster(mu_root)) .gt. 1.0d-6) then
-              write(6,*) "con2prim_grmhd: master solve did not converge", &
-                   i, mu_root, fmaster(mu_root)
-              stop "con2prim_grmhd: non-convergence"
+           ! secant step, bisection if it leaves the bracket or stalls
+           if (f_b.ne.f_a) then
+              mu_n = mu_b - f_b*(mu_b-mu_a)/(f_b-f_a)
+           else
+              mu_n = 0.5d0*(lo+hi)
            endif
-        endif
+           if (.not.(mu_n.gt.lo .and. mu_n.lt.hi)) mu_n = 0.5d0*(lo+hi)
+           if (abs(mu_n-mu_b) .lt. xtol*mu_b .or. (hi-lo) .lt. xtol*hi) then
+              converged = .true.
+              exit
+           endif
+           ! the root may sit at the velocity cap: check f(mu_plus) once
+           if (.not.hi_known .and. lo .gt. 0.999d0*mu_plus) then
+              fcap = fmaster(mu_plus)
+              hi_known = .true.
+              if (fcap .le. 0.0d0) then
+                 mu_root = mu_plus
+                 converged = .true.
+                 exit
+              endif
+           endif
+           mu_a = mu_b; f_a = f_b
+           mu_b = mu_n
+        enddo
+     endif
+
+     if (.not.converged) then
+        write(6,*) "con2prim_grmhd: master solve did not converge", &
+             i, mu_root, fmaster(mu_root), lo, hi
+        stop "con2prim_grmhd: non-convergence"
      endif
 
      ! ----------------------------------------------------------------------
-     ! (iv) Recover & store primitives at the root mu_root.  press via a final
-     !      EOS call (which also lands temp(i) on its converged value).
+     ! (iv) Recover & store primitives at the root, then complete the state
+     !      with one eos_full call (press, temp, cs2, entropy, ...).
      ! ----------------------------------------------------------------------
      W(i)     = W_hat(mu_root)
      rho(i)   = D/W(i)
      eps(i)   = eps_hat(mu_root)
-     press(i) = p_hat(mu_root)
      v(i)     = mu_root*r                ! orthonormal velocity (mu*r = v identity)
      v1(i)    = v(i)/X(i)                ! coordinate velocity v^r
 
@@ -1050,7 +1052,41 @@ subroutine con2prim_grmhd_zone(i)
         stop "con2prim_grmhd: density <= 0"
      endif
 
+     call final_eos_state
+
 contains
+
+  ! keep the bracket [lo, hi] around the root using the sign of f
+  subroutine update_bracket(x, fx)
+    real*8, intent(in) :: x, fx
+    if (fx .lt. 0.0d0) then
+       lo = max(lo, x)
+    else
+       hi = min(hi, x)
+       hi_known = .true.
+    endif
+  end subroutine update_bracket
+
+  ! The zone's thermodynamic state at its final (rho, eps, ye[, Yion]): what
+  ! the eos_full sweeps after con2prim computed before (Step and
+  ! M1_conservativeupdate skip them when this solver is used).
+  subroutine final_eos_state
+    integer :: kt, ke
+    real*8  :: dd(5)
+    call ApplyEOS_limits_zone(i)
+    kt = 0
+    ke = 0
+    call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+         entropy(i),cs2(i),dd(1),dd(2),dd(3), &
+         massfrac_a(i),massfrac_h(i),massfrac_n(i),massfrac_p(i), &
+         massfrac_abar(i),massfrac_zbar(i),elechem(i),dd(4),dd(5), &
+         nuchem(i),kt,ke,eoskey,eos_rf_prec)
+    if (ke.ne.0) then
+       write(6,*) "con2prim_grmhd: EOS error in the final state", i, &
+            rho(i)/rho_gf, temp(i), ye(i), eps(i)/eps_gf, ke
+       stop "con2prim_grmhd: Problem with EOS (final state)"
+    endif
+  end subroutine final_eos_state
 
   ! All "hat" quantities are functions of the single master variable mu; the
   ! per-zone constants (D, q_K, r, r2, h_0, v0_2, B_cons2, B_cons2r2_perp,
@@ -1091,12 +1127,6 @@ contains
     W_hat = 1.0d0/sqrt(1.0d0 - v2_hat(mu))
   end function W_hat
 
-  ! Kastaun eq. 66c
-  real*8 function rho_hat(mu)
-    real*8, intent(in) :: mu
-    rho_hat = D/W_hat(mu)
-  end function rho_hat
-
   ! Kastaun eq. 67
   real*8 function eps_hat(mu)
     real*8, intent(in) :: mu
@@ -1105,48 +1135,26 @@ contains
     eps_hat = wh*(q_bar(mu) - mu*r_bar2(mu)) + v2_hat(mu)*wh**2/(1.0d0 + wh)
   end function eps_hat
 
-  ! Kastaun eq. 66a -- the only EOS evaluation: p(rho_hat, eps_hat, Ye).
-  ! Uses the lightweight `eos` wrapper with keytemp = 0 (eps known, temperature
-  ! solved internally) and eosflag = 1 (return pressure).  No EOS derivatives.
-  ! temp(i) is carried as the solver's seed and updated to the converged value.
-  real*8 function p_hat(mu)
-    real*8, intent(in) :: mu
-    real*8  :: rr, ee, px
-    integer :: kt, ke
-    rr = rho_hat(mu)
-    ee = eps_hat(mu)
-    kt = 0
-    ! No need to limit EOS variables here
-    call eos(i, rr, temp(i), ye(i), ee, px, kt, ke, 1, eoskey, eos_rf_prec)
-    if (ke.ne.0) then
-       write(6,*) "con2prim_grmhd: EOS error in p_hat", i, &
-            rr/rho_gf, temp(i), ye(i), ee/eps_gf, mu
-    endif
-    p_hat = px
-  end function p_hat
-
-  ! Kastaun eq. 66b
-  real*8 function a_hat(mu)
-    real*8, intent(in) :: mu
-    a_hat = p_hat(mu)/(rho_hat(mu)*(1.0d0 + eps_hat(mu)))
-  end function a_hat
-
-  ! Kastaun eq. 59 -- bracketing function for mu_plus (no EOS call).
-  real*8 function fbracket(mu)
-    real*8, intent(in) :: mu
-    fbracket = mu*sqrt(h_0**2 + r_bar2(mu)) - 1.0d0
-  end function fbracket
-
-  ! Kastaun eq. 62 -- master function.  One EOS call per evaluation (via a_hat).
-  ! vA (eq. 64) and vB (eq. 65) are computed inline from a single p_hat so the
-  ! root-find does not pay extra EOS evaluations.
+  ! Kastaun eq. 62 -- master function.  One EOS call per evaluation:
+  ! p(rho_hat, eps_hat, Ye) through the lightweight `eos` wrapper (keytemp = 0,
+  ! eosflag = 1); temp(i) is the inversion's seed and follows the iterate.
+  ! vA (eq. 64) and vB (eq. 65) share that single pressure.
   real*8 function fmaster(mu)
     real*8, intent(in) :: mu
-    real*8 :: rb2, wh, eh, ah, qm, vA, vB, nu
+    real*8 :: rb2, wh, eh, rh, ph, ah, qm, vA, vB, nu
+    integer :: kt, ke
     rb2 = r_bar2(mu)
     wh  = W_hat(mu)
     eh  = eps_hat(mu)
-    ah  = a_hat(mu)
+    rh  = D/wh
+    kt  = 0
+    ke  = 0
+    call eos(i, rh, temp(i), ye(i), eh, ph, kt, ke, 1, eoskey, eos_rf_prec)
+    if (ke.ne.0) then
+       write(6,*) "con2prim_grmhd: EOS error in fmaster", i, &
+            rh/rho_gf, temp(i), ye(i), eh/eps_gf, mu
+    endif
+    ah  = ph/(rh*(1.0d0 + eh))              ! Kastaun eq. 66b
     qm  = q_bar(mu) - mu*rb2
     vA  = (1.0d0 + ah)*(1.0d0 + eh)/wh
     vB  = (1.0d0 + ah)*(1.0d0 + qm)

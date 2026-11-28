@@ -98,6 +98,9 @@ subroutine input_parser
   endif
   call get_string_parameter('tvd_limiter',tvd_limiter)
   call get_string_parameter('flux_type',flux_type)
+  if(has_parameter('con2prim_method')) call get_string_parameter('con2prim_method',con2prim_method)
+  if(con2prim_method.ne.'kastaun'.and.con2prim_method.ne.'romero') &
+       stop "con2prim_method must be kastaun or romero"
   if (flux_type.ne.'HLLE') stop "Flux type not recognized"
   call get_integer_parameter('eoskey',eoskey)
   if(eoskey.eq.3) then

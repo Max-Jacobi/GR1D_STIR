@@ -82,7 +82,9 @@ subroutine output_all_HDF5(modeflag)
 
         ! This is to calculate things like mass fractions and chemical
         ! potentials
-        if (temp(k) .lt. 1.0d-5) then
+        ! (only the tabulated EOS has a temperature; analytic-EOS problems such
+        ! as shocktubes never set it)
+        if (eoskey.eq.3 .and. temp(k) .lt. 1.0d-5) then
               write(*,*) "temp do loop 3: ", k, temp(k), rho(k)/rho_gf, eps(k)/eps_gf, ye(k), atmo(k)
               stop "temperature too low before eos"
           endif
@@ -92,7 +94,7 @@ subroutine output_all_HDF5(modeflag)
           massfrac_n(k),massfrac_p(k),massfrac_abar(k),massfrac_zbar(k), &
           elechem(k),eosdummy(12),eosdummy(13),eosdummy(14), &
           keytemp,keyerr,eoskey,eos_rf_prec)
-          if (temp(k) .lt. 1.0d-5) then
+          if (eoskey.eq.3 .and. temp(k) .lt. 1.0d-5) then
               write(*,*) "temp do loop 3: ", temp(k)
               stop "temperature too low after eos"
           endif
