@@ -123,6 +123,10 @@ module GR1D_module
   logical :: do_heating = .false.
   logical :: do_NNBrem = .false.
   logical :: do_hydro = .true.
+  ! set by Step around the reconstruct call of the M1 part: M1 only needs the
+  ! interface velocities and, for turbulent mixing, pressp/rhop up to
+  ! M1_imaxradii, so the interface EOS is reduced to that (reconstruct.F90)
+  logical :: reconstruct_for_m1 = .false.
   logical :: fake_neutrinos = .false.
   logical :: do_nupress = .false.
   logical :: do_ye_of_rho = .false.

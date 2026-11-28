@@ -75,9 +75,21 @@ subroutine reconstruct_1
   !center value though
 
   temp_cell = temp
-  call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1)
+  if (reconstruct_for_m1) then
+     ! M1 part of the step: only pressp/rhop (turbulent mixing, up to
+     ! M1_imaxradii) are used before the next hydro reconstruct overwrites the
+     ! interface states, so skip the minus side, the outer zones and
+     ! prim2con_if (qp/qm are hydro-only)
+     if (activate_turbulence) then
+        call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1, &
+             min(M1_imaxradii,n1-ghosts1+1))
+        temp = temp_cell
+     endif
+     return
+  endif
+  call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1,n1-ghosts1+1)
   temp = temp_cell
-  call reconstruction_eos_call(rhom,temp,yem,epsm,pressm,cs2m,0)
+  call reconstruction_eos_call(rhom,temp,yem,epsm,pressm,cs2m,0,n1-ghosts1+1)
   temp = temp_cell
 
   !get new conservative variables at interfaces
@@ -465,7 +477,7 @@ subroutine reconstruct_with_ppm
   
 end subroutine reconstruct_with_ppm
 
-subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
+subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir,iupper)
 
   use GR1D_module
 #ifdef HAVE_BURN
@@ -475,6 +487,7 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
 
   integer keytemp,keyerr,eosflag
   integer i,idir,itc,j
+  integer, intent(in) :: iupper   ! last interface to do (n1-ghosts1+1 for all)
   real*8 eosdummy(20)
   real*8 rhoin(n1),tempin(n1),yein(n1),epsin(n1),pressin(n1),cs2in(n1)
   real*8 epsin0
@@ -496,7 +509,7 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
   !$omp parallel do schedule(dynamic,8) &
   !$omp private(keytemp,keyerr,itc,j,eosdummy,epsin0,rfeps,warnline)
 #endif
-  do i=ghosts1,n1-ghosts1+1
+  do i=ghosts1,iupper
 
        keytemp = 0
        keyerr = 0

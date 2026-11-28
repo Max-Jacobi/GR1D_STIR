@@ -8,6 +8,8 @@ subroutine SetTimeStep
   integer keytemp,eosflag,keyerr
   integer i
   logical nan,inf
+  logical ghosts_only
+  logical, save :: first_call = .true.
   
   if (GR) then
      call findnaninf(v,n1,nan,inf)
@@ -25,9 +27,17 @@ subroutine SetTimeStep
   ! sets time step
   ! Note: so far only cfl-stability conditions is implemented
   ! Other conditions may be added
-  ! get the speed of sound from the eos (zones are independent: threaded)
+  ! get the speed of sound from the eos (zones are independent: threaded).
+  ! With M1 the time step does not use cs2 (sound = c below), and the
+  ! interior cs2 was already set at the final state of the previous step by
+  ! the eos_full sweep in M1_conservativeupdate; only the ghost zones (read by
+  ! ppm_steepen) need it then.  The first call (also after a restart, which
+  ! does not store cs2) does every zone.
+  ghosts_only = do_M1 .and. do_hydro .and. .not.do_ye_of_rho .and. .not.first_call
+  first_call = .false.
   !$omp parallel do schedule(dynamic,8) private(keytemp,eosflag,keyerr)
   do i=1,n1
+     if (ghosts_only .and. i.gt.ghosts1 .and. i.le.n1-ghosts1) cycle
      keytemp = 0 ! not coming in with temperature (that would reset the energy), needs to be zero for the hybrid/poly/ideal EOS
      eosflag = 6 ! we want cs2 to be reset
      keyerr = 0

@@ -515,7 +515,9 @@ subroutine Step(dts)
  if (do_M1) then
 
     !we need to find the new plus/minus states, GR (alp,X) boundaries are done
+    reconstruct_for_m1 = .true.
     call reconstruct
+    reconstruct_for_m1 = .false.
     call boundaries(0,0)
     !If Newtonian, need to set v to v1 for velocity terms, shouldn't need to be
     if (.not.GR) then
