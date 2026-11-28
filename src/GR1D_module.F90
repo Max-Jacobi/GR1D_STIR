@@ -413,6 +413,16 @@ module GR1D_module
   character*8 :: eos_switch = "T"
   real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
   real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
+  ! burn operator split (Step.F90): network only above burn_T_min, optional
+  ! thermal neutrino losses (sneut5), time step limit burn_dt_frac (<=0: off)
+  real*8 :: burn_T_min = 1.0d8    ! K
+  logical :: do_thermal_nu = .false.
+  real*8 :: burn_dt_frac = 0.05d0
+  real*8,allocatable,save :: enuc_burn(:)    ! nuclear energy generation [erg/g/s], last step
+  real*8,allocatable,save :: enu_thermal(:)  ! thermal neutrino loss [erg/g/s], last step
+  ! volume integrals of the two [erg/s] and their running time integrals [erg]
+  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
+  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
   ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
   ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
   ! rescaled once on load (start.F90), nothing is converted per call.

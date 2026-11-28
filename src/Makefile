@@ -83,7 +83,7 @@ ifeq ($(HAVE_BURN),1)
 	CXXFLAGS ?= -O2 -std=c++20 -DSCREENING
 	EXTRAINCS += -Iburn -Iburn/pynucnet -Ihelmeos
 	BURNOBJECTS = burn/pynucnet/fortran_interface.o burn/pynucnet/wrapper.o \
-		burn/burn.o burn/composition.o burn/nse.o helmeos/helmholtzEOS.o
+		burn/burn.o burn/composition.o burn/nse.o burn/sneut5.o helmeos/helmholtzEOS.o
 	# listed before LAPACK below so burn.o (needs dgesv) precedes -llapack at link
 	EXTRAOBJECTS += $(BURNOBJECTS) -lstdc++
 	EXTRADEPS += $(BURNOBJECTS)
@@ -144,8 +144,12 @@ burn/nse.o: burn/nse.F90 burn/composition.o burn/pynucnet/fortran_interface.o
 helmeos/helmholtzEOS.o: helmeos/helmholtzEOS.F90
 	$(F90) $(F90FLAGS) $(DEFS) -Ihelmeos -Jhelmeos -c $< -o $@
 
+# thermal neutrino losses (self-contained)
+burn/sneut5.o: burn/sneut5.F90
+	$(F90) $(F90FLAGS) $(DEFS) -Jburn -c $< -o $@
+
 # main objects that `use burn` / `use composition` / `use wlHelmholtzEOS` need those .mod files first
-start.o Step.o: burn/burn.o burn/nse.o
+start.o Step.o: burn/burn.o burn/nse.o burn/sneut5.o
 start.o eos.o: helmeos/helmholtzEOS.o
 # eos.o uses the nuc_eos `eosmodule` (offset-table grids); needs its .mod built first
 eos.o: nuc_eos/nuc_eos.a

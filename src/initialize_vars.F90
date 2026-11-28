@@ -265,6 +265,8 @@ subroutine initialize_arrays
 
 #ifdef HAVE_BURN
   Yion(:,:) = 0.0d0
+  enuc_burn(:) = 0.0d0
+  enu_thermal(:) = 0.0d0
 #endif
 
 !##########################################

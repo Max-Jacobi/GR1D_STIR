@@ -16,11 +16,18 @@ module burn
   implicit none
   private
 
-  public :: burn_init, burn_rhs, burn_state, burn_newton
+  public :: burn_init, burn_rhs, burn_state, burn_newton, burn_substep
 
   integer,  parameter :: max_newton = 50
   real(8),  parameter :: newton_tol = 1.0d-10
   real(8),  parameter :: ye_tol     = 1.0d-8
+
+  ! burn_substep: a substep is rejected if a species with X above substep_xfloor
+  ! changes by more than substep_tol (relative; absolute below the floor)
+  real(8),  parameter :: substep_tol    = 0.1d0
+  real(8),  parameter :: substep_xfloor = 1.0d-4
+  real(8),  parameter :: substep_hmin   = 1.0d-12   ! smallest substep / dt
+  integer,  parameter :: max_substeps   = 100000    ! attempts, incl. rejected
 
 contains
 
@@ -84,6 +91,50 @@ contains
   end subroutine burn_state
 
   ! ---------------------------------------------------------------------------
+  ! Integrate the composition over dt at fixed rho, T with adaptive backward-Euler
+  ! substeps (burn_newton).  A substep is halved if Newton fails or the mass
+  ! fractions change by more than substep_tol, and grows by at most 2x otherwise.
+  ! Still first order: this bounds the error per substep, it does not raise the order.
+  !   nsub      : number of accepted substeps
+  !   converged : .false. only if the substep fell below substep_hmin*dt or
+  !               max_substeps attempts were used; Y then holds the state reached.
+  subroutine burn_substep(rho, T, Y, dt, converged, nsub)
+    real(8), intent(in)    :: rho, T, dt
+    real(8), intent(inout) :: Y(nspec)
+    logical, intent(out)   :: converged
+    integer, intent(out)   :: nsub
+
+    real(8) :: Ynew(nspec), tdone, h, e_step, change
+    integer :: ntry
+    logical :: ok
+
+    converged = .false.
+    nsub  = 0
+    tdone = 0.0d0
+    h     = dt
+    do ntry = 1, max_substeps
+      h = min(h, dt - tdone)
+      Ynew = Y
+      call burn_newton(rho, T, Ynew, h, e_step, ok)
+      change = 0.0d0
+      if (ok) change = maxval(abs(Ynew - Y)*aion / max(Y*aion, substep_xfloor))
+      if (ok .and. change <= substep_tol) then
+        Y     = Ynew
+        tdone = tdone + h
+        nsub  = nsub + 1
+        if (tdone >= dt*(1.0d0 - 1.0d-14)) then
+          converged = .true.
+          return
+        end if
+        h = h * min(2.0d0, 0.8d0*substep_tol/max(change, 1.0d-30))
+      else
+        h = 0.5d0*h
+        if (h < substep_hmin*dt) return
+      end if
+    end do
+  end subroutine burn_substep
+
+  ! ---------------------------------------------------------------------------
   ! Backward-Euler step with Newton-Raphson.
   ! Solves  Y^{n+1} - Y^n - dt*f(Y^{n+1}) = 0
   ! using   [I - dt*J] * delta = -(Y^k - Y^n - dt*f(Y^k))
@@ -143,11 +194,8 @@ contains
       end if
     end do
 
-    if (.not. converged) then
-      write(*,*) "burn_newton: FAILED to converge after ", iter, " iterations; res =", res
-      write(*,*) rho, T, X_k
-      return
-    endif
+    ! no message here: burn_substep retries with a smaller step
+    if (.not. converged) return
 
     ! edot at end
     X_k = Y_k * aion
