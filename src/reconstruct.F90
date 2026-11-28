@@ -485,6 +485,17 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
 
   character(len=256) warnline
 
+  ! Interfaces are independent: every iteration touches only index i (the
+  ! neighbour reads in the error branch are diagnostics), so the loop is
+  ! threaded.  The EOS chain is thread-safe (eos_full's atmosphere path is
+  ! atomic).
+#ifdef HAVE_BURN
+  !$omp parallel do schedule(dynamic,8) &
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,epsin0,rfeps,warnline,Ysave)
+#else
+  !$omp parallel do schedule(dynamic,8) &
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,epsin0,rfeps,warnline)
+#endif
   do i=ghosts1,n1-ghosts1+1
 
        keytemp = 0
@@ -496,7 +507,8 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
        ! the composition's mass-excess offset jump together across shell
        ! interfaces, so the cell composition with the interface eps is an
        ! inconsistent state (offset mismatch ~1e18 erg/g at contacts).
-       ! Temporarily swap in Yionp/Yionm (this loop is serial).
+       ! Temporarily swap in Yionp/Yionm (only this iteration uses Yion(:,i),
+       ! so this is safe in the threaded loop).
        Ysave = Yion(:,i)
        if (idir.eq.1) then
           Yion(:,i) = Yionp(:,i)
@@ -668,5 +680,6 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
        Yion(:,i) = Ysave
 #endif
   enddo
+  !$omp end parallel do
 
 end subroutine reconstruction_eos_call

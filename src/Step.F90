@@ -330,7 +330,9 @@ subroutine Step(dts)
      ! Limit eos variables, very drastic approach
      call ApplyEOS_limits_everywhere
 
-     ! eos update, eps fixed, find temp,entropy,cs2 etc.
+     ! eos update, eps fixed, find temp,entropy,cs2 etc. (zones independent:
+     ! threaded)
+     !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,itc,epsin0,eosdummy)
      do i=ghosts1+1,n1-ghosts1
         keyerr = 0
         keytemp = 0
@@ -382,6 +384,7 @@ subroutine Step(dts)
            endif
         endif
      enddo
+     !$omp end parallel do
      
      !GR gravity updates that rely on primitive variables
      if (GR.and.gravity_active) then
@@ -443,6 +446,10 @@ subroutine Step(dts)
   ! do_burn = .false. freezes the composition (no NSE re-solve, no network).
   ! do_network = .false. switches off only the network; network_after_bounce
   ! starts it at bounce.  NSE runs in both cases.
+  ! Zones are independent (NSE, network and composition write no shared
+  ! state): threaded.  timer_nse sums the time of all threads.
+  !$omp parallel do schedule(dynamic,4) reduction(+:timer_nse) &
+  !$omp private(T_kelvin,nse_regime,nse_ierr,e_step,burn_converged,t2,t3)
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
      ! eos_switch = "rho": no NSE.  Above rho_eos_high the EOS is pure nuc_eos and
@@ -490,6 +497,7 @@ subroutine Step(dts)
         ye(i) = sum(zion*Yion(:,i))
      endif
   enddo
+  !$omp end parallel do
 
   ! The loop above changed the primitive composition (and ye below T_eos_low).
   ! Carry that into the conserved variables: M1 rebuilds the primitives from q

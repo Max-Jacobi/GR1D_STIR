@@ -25,7 +25,8 @@ subroutine SetTimeStep
   ! sets time step
   ! Note: so far only cfl-stability conditions is implemented
   ! Other conditions may be added
-  ! get the speed of sound from the eos
+  ! get the speed of sound from the eos (zones are independent: threaded)
+  !$omp parallel do schedule(dynamic,8) private(keytemp,eosflag,keyerr)
   do i=1,n1
      keytemp = 0 ! not coming in with temperature (that would reset the energy), needs to be zero for the hybrid/poly/ideal EOS
      eosflag = 6 ! we want cs2 to be reset
@@ -36,6 +37,7 @@ subroutine SetTimeStep
         stop "problem in eos: cs2 at SetTimeStep"
      endif
   enddo
+  !$omp end parallel do
   dtp = dt
 
   dtnew = max(1.0d0*time_gf,dt_max*time_gf)

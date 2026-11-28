@@ -110,7 +110,11 @@ subroutine M1_conservativeupdate(dts)
   oldeps_forheat = eps
   call con2prim
   
-  ! eos update, eps fixed, find temp,entropy,cs2 etc.
+  ! eos update, eps fixed, find temp,entropy,cs2 etc. (zones independent:
+  ! threaded; the gain-region sum is a diagnostic, its last digits may depend
+  ! on the number of threads)
+  !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,eosdummy) &
+  !$omp reduction(+:total_net_deintdt)
   do k=ghosts1+1,n1-ghosts1
      keyerr = 0
      keytemp = 0
@@ -141,6 +145,7 @@ subroutine M1_conservativeupdate(dts)
      endif
 
   enddo
+  !$omp end parallel do
 
   !GR gravity updates that rely on primitive variables
   if (GR.and.gravity_active) then
