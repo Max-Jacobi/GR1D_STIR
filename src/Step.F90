@@ -527,6 +527,9 @@ subroutine Step(dts)
   enddo
   energy_nuc = energy_nuc + lum_nuc*dts/time_gf
   energy_nu_thermal = energy_nu_thermal + lum_nu_thermal*dts/time_gf
+  ! M1 snapshots q (qold = q) and ends with con2prim, which would restore the
+  ! pre-burn Yion and eps.  Put the burned state into q first.
+  if (do_M1) call prim2con
 #endif
  CALL GetThisTime(t4)
  timer_burn = timer_burn + (t4 - t1)
