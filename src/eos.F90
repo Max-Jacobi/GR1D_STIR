@@ -1392,13 +1392,12 @@ end subroutine blend_weight
 ! nuclei_mass_excess is in MeV and includes the free nucleons.
 subroutine get_energy_offset(Y, e_offset)
 
-  use GR1D_module, only: clite, eos_amu
+  use GR1D_module, only: clite, eos_amu, m_e_mev
   use composition, only: nspec, nuclei_mass_excess, zion
   implicit none
 
   real*8, intent(in) :: Y(nspec)
   real*8, intent(out) :: e_offset
-  real*8, parameter :: m_e_mev = 0.51099895d0
 
   ! ATOMIC mass excesses (composition stores nuclear ones, so the Z electron
   ! masses go back in). This matches the rescaled nuc_eos table, whose zero

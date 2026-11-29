@@ -1,6 +1,7 @@
 include ../make.inc
 
-SOURCES=GR1D_module.F90 \
+SOURCES=physconst.F90 \
+	GR1D_module.F90 \
 	grad_module.F90 \
 	timers.F90 \
 	GR1D.F90 \
@@ -98,21 +99,22 @@ ifeq ($(HAVE_OMP),1)
   DEFS += -DHAVE_OMP
 endif
 
-GR1D:  GR1D_module.o $(EXTRADEPS) $(OBJECTS)  
+GR1D:  physconst.o GR1D_module.o $(EXTRADEPS) $(OBJECTS)  
 	$(F90) $(LDFLAGS) -o ../GR1D $(OBJECTS) $(EXTRAOBJECTS)
 
 $(OBJECTS): %.o: %.F90 
 	$(F90) $(F90FLAGS) $(DEFS) $(MODINC) $(EXTRAINCS) -c $< -o $@
 
 GR1D.o: GR1D_module.o
+GR1D_module.o: physconst.o
 
-nuc_eos/nuc_eos.a: nuc_eos/*.F90 nuc_eos/*.f
+nuc_eos/nuc_eos.a: nuc_eos/*.F90 nuc_eos/*.f physconst.o
 	$(MAKE) -C nuc_eos
 
 leakage_rosswog/leakage_rosswog.a: leakage_rosswog/leak_rosswog.F90
 	$(MAKE) -C leakage_rosswog
 
-nulibtable/nulibtable.a: nulibtable/*.F90
+nulibtable/nulibtable.a: nulibtable/*.F90 physconst.o
 	$(MAKE) -C nulibtable
 
 hdf5_output/hdf5_output.a: hdf5_output/*.F90 GR1D_module.o nulibtable/nulibtable.a
@@ -133,7 +135,7 @@ burn/burn.o: burn/burn.F90 burn/pynucnet/fortran_interface.o
 
 # GR1D-level composition (network species, plus inert free n,p); produces
 # composition.mod, needs pynet.mod and burn.mod
-burn/composition.o: burn/composition.F90 burn/burn.o burn/pynucnet/fortran_interface.o
+burn/composition.o: burn/composition.F90 physconst.o burn/burn.o burn/pynucnet/fortran_interface.o
 	$(F90) $(F90FLAGS) $(DEFS) -Iburn -Iburn/pynucnet -Jburn -c $< -o $@
 
 # NSE composition solver; produces nse.mod, needs composition.mod (and pynet.mod)
@@ -141,7 +143,7 @@ burn/nse.o: burn/nse.F90 burn/composition.o burn/pynucnet/fortran_interface.o
 	$(F90) $(F90FLAGS) $(DEFS) -Iburn -Iburn/pynucnet -Jburn -c $< -o $@
 
 # Helmholtz EOS module; produces wlhelmholtzeos.mod
-helmeos/helmholtzEOS.o: helmeos/helmholtzEOS.F90
+helmeos/helmholtzEOS.o: helmeos/helmholtzEOS.F90 physconst.o
 	$(F90) $(F90FLAGS) $(DEFS) -Ihelmeos -Jhelmeos -c $< -o $@
 
 # thermal neutrino losses (self-contained)

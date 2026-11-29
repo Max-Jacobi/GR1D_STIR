@@ -200,11 +200,10 @@ end subroutine start
 ! unit with the electron rest mass included, once after loading.
 subroutine rescale_nuc_table
   use GR1D_module, only: eos_amu,eos_table_mb,eos_table_mref, &
-       eos_table_has_me,clite
+       eos_table_has_me,clite,m_e_mev
   use eosmodule, only: logrho,ye,nye,alltables,energy_shift,eos_rhomin,eos_rhomax
   implicit none
   real*8 rs,pergram
-  real*8,parameter :: m_e_mev = 0.51099895d0
   integer k
   rs = eos_table_mb/eos_amu            ! rho_table/rho_code
   pergram = clite**2/eos_table_mb      ! MeV/baryon -> erg per table gram

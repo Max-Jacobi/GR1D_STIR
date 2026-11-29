@@ -497,7 +497,6 @@ subroutine map_envelope_binding_energy(lprofile_name)
        pye(:),pomega(:)
 
 
-  real*8 :: kboltz_cgs = 1.380662d-16
   real*8 :: mgrav_interior
 
 ! read profile      

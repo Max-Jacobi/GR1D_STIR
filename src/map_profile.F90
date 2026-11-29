@@ -24,7 +24,6 @@ subroutine map_profile(lprofile_name)
 
   real*8,allocatable,save :: pradius_new(:), pvel_new(:)
   
-  real*8 :: kboltz_cgs = 1.380662d-16
   
 #ifdef HAVE_BURN
   integer profile_compo_zones, nspec_profile, j, nse_ierr
@@ -96,7 +95,7 @@ subroutine map_profile(lprofile_name)
   pomega = pomega / time_gf
   
   if(eoskey.eq.3) then
-     ptemp = ptemp * kboltz_cgs / mev_to_erg
+     ptemp = ptemp / temp_mev_to_kelvin
   endif
   
   do i=1,n1
@@ -349,7 +348,6 @@ subroutine map_limit(lprofile_name)
        pye(:),pomega(:)
   
   
-  real*8 :: kboltz_cgs = 1.380662d-16
 
 ! read profile      
   open(666,file=trim(lprofile_name),status='unknown', & 

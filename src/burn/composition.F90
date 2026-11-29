@@ -177,12 +177,12 @@ contains
   end subroutine composition_massfracs
 
   subroutine Get_BE_and_ME_given_species(A, Z, BE, ME, nisos)
+    use physconst, only: m_e_mev => me_mev
 
     integer, intent(in)  :: nisos
     real(8), intent(in)  :: A(nisos), Z(nisos)
     real(8), intent(out) :: BE(nisos), ME(nisos)
 
-    real(8), parameter :: m_e_mev = 0.51099895d0  ! electron rest mass [MeV]
 
     integer :: iIso, i
     logical :: found

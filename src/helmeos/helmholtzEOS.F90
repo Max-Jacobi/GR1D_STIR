@@ -1,5 +1,7 @@
 MODULE wlHelmholtzEOS
-    
+
+  USE physconst, ONLY: cvel => c_cgs, kerg => kb_cgs, ergmev => mev_cgs, &
+       amu_mev => mu_mev, me_mev, hbarc_mevfm, alpha_fs
   IMPLICIT NONE
   PRIVATE
   
@@ -9,16 +11,8 @@ MODULE wlHelmholtzEOS
   REAL(8), PARAMETER :: dtol = 1.0d-8
 
   REAL(8), PARAMETER  :: pi        = 3.1415926535897932385d0 ! pi
-  ! The one set of physical constants (CONVENTIONS.md section 2). c, k_B and MeV
-  ! are the CODATA 2014 values of AthenaK's unit_system.hpp. m_u, m_e, hbar c and
-  ! alpha are CODATA 2018. Everything else is derived from these seven.
-  REAL(8), PARAMETER, PUBLIC :: cvel     = 2.99792458d10    ! velocity of light [cm s^{-1}]
-  REAL(8), PARAMETER, PUBLIC :: kerg     = 1.38064852d-16   ! Boltzmann's constant [erg K^{-1}]
-  REAL(8), PARAMETER, PUBLIC :: ergmev   = 1.6021766208d-6  ! ergs per MeV
-  REAL(8), PARAMETER, PUBLIC :: amu_mev  = 931.49410242d0   ! atomic mass unit [MeV]
-  REAL(8), PARAMETER, PUBLIC :: me_mev   = 0.51099895000d0  ! electron mass [MeV]
-  REAL(8), PARAMETER, PUBLIC :: hbarc_mevfm = 197.3269804d0 ! hbar c [MeV fm]
-  REAL(8), PARAMETER, PUBLIC :: alpha_fs = 7.2973525693d-3  ! fine-structure constant
+  ! physical constants: the common set of physconst.F90 (CONVENTIONS.md section 2)
+  PUBLIC :: cvel, kerg, ergmev, amu_mev, me_mev, hbarc_mevfm, alpha_fs
   REAL(8), PARAMETER  :: hbarc     = hbarc_mevfm*ergmev*1.0d-13 ! hbar c [erg cm]
   REAL(8), PARAMETER  :: avn0      = cvel*cvel/(amu_mev*ergmev) ! 1/m_u [g^{-1}]
   REAL(8), PARAMETER  :: rmu       = 1.0d0/avn0    ! atomic mass unit [g] (ion mass in sioncon)
