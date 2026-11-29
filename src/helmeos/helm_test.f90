@@ -19,6 +19,7 @@ program helm_test
   ! branch carries an offset chosen to match nuc_eos at the lower seam T_lo
   ! (the standalone analog of eos.F90's energy-offset table).  Forward and
   ! inverse use the SAME offset, so the round trip is self-consistent.
+  use physconst, only: mev2k => mev_kelvin
   use wlHelmholtzEOS, only: ReadHelmTable, HelmEOS, HelmholtzStateType, &
                             eos_input_rt, eos_input_re
   use eosmodule,      only: eos_rhomin, eos_rhomax, eos_tempmin, eos_tempmax, &
@@ -28,7 +29,6 @@ program helm_test
   external :: nuc_eos_short, readtable
 
   ! MeV <-> K (GR1D_module convention)
-  real(8), parameter :: mev2k = 1.1604447522806d10
 
   ! ---- the two blend temperatures (Kelvin) -------------------------------
   ! Change these to test other windows; defaults match GR1D's T_eos_low/T_eos_high.

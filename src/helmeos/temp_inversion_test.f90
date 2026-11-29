@@ -9,6 +9,7 @@ program temp_inversion_test
   ! The Helmholtz Newton solver (FullHelmEOS) silently returns the last
   ! temperature if it fails to converge, so this is the only way to catch
   ! inversion failures across the (rho,T,Ye) space.
+  use physconst, only: mev2k => mev_kelvin
   use wlHelmholtzEOS, only: ReadHelmTable, FullHelmEOS, HelmEOS, HelmholtzStateType, &
                             eos_input_rt, eos_input_re
   implicit none
@@ -28,7 +29,6 @@ program temp_inversion_test
   real(8), parameter :: tol  = 1.0d-6  ! pass/fail threshold on |dT|/T
 
   ! MeV <-> K (GR1D_module convention)
-  real(8), parameter :: mev2k = 1.1604447522806d10
 
   ! ---- targeted regression: the zone-508 failure of the old solver --------
   ! The old nuc_helm_eos_short formed its residual as e_helm + e_offset - eps

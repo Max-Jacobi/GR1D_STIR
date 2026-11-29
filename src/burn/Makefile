@@ -59,10 +59,14 @@ $(NETWORK_SUBDIR)/%.o: $(NETWORK_SUBDIR)/%.f90
 %.o: %.f90
 	$(F90) $(F90FLAGS) -c $< -o $@
 
+# the common constant set
+physconst.o: ../physconst.F90
+	$(F90) $(F90FLAGS) -c $< -o $@
+
 # Module build order (composition uses burn+pynet; nse uses composition)
 burn.o: $(NETWORK_SUBDIR)/fortran_interface.o
-composition.o: burn.o $(NETWORK_SUBDIR)/fortran_interface.o
-nse.o: composition.o
+composition.o: burn.o physconst.o $(NETWORK_SUBDIR)/fortran_interface.o
+nse.o: composition.o physconst.o
 burn_test.o: $(BURN_OBJECTS)
 
 # Executable (depends on network objects)

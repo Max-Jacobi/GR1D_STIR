@@ -27,12 +27,16 @@ EOSOBJ  = helmholtzEOS.o
 
 all: temp_inversion_test
 
-$(EOSOBJ): helmholtzEOS.F90
+# the common constant set, used by helmholtzEOS.F90
+physconst.o: ../physconst.F90
+	$(FC) $(FFLAGS) -c $< -o $@
+
+$(EOSOBJ): helmholtzEOS.F90 physconst.o
 	$(FC) $(FFLAGS) -c $< -o $@
 
 # helmholtzEOS.o for the composite test must be built with the same compiler
 # (mpifort) as nuc_eos.a so the .mod / objects are compatible.
-helmholtzEOS_helm.o: helmholtzEOS.F90
+helmholtzEOS_helm.o: helmholtzEOS.F90 physconst.o
 	$(HELMFC) $(FFLAGS) -c $< -o $@
 
 temp_inversion_test: temp_inversion_test.f90 $(EOSOBJ)
@@ -53,6 +57,6 @@ helm_test_run: helm_test
 	./helm_test $(TABLE)
 
 clean:
-	rm -f temp_inversion_test helm_test $(EOSOBJ) helmholtzEOS_helm.o wlhelmholtzeos.mod
+	rm -f temp_inversion_test helm_test $(EOSOBJ) helmholtzEOS_helm.o wlhelmholtzeos.mod physconst.o physconst.mod
 
 .PHONY: all test helm_test_run clean

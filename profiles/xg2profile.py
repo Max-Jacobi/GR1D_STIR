@@ -12,7 +12,7 @@ os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
 import h5py, numpy as np
 
 d, sel, out = sys.argv[1:]
-G, MEV_K = 4, 1.1604447522806e10
+G, MEV_K = 4, 1.6021766208e-6 / 1.38064852e-16  # MeV/k_B of src/physconst.F90
 x, b = h5py.File(d + "/xg.h5", "r"), h5py.File(d + "/burn.h5", "r")
 t = x["time"][...]
 rhoc = x["hydro/rho"][G, :]

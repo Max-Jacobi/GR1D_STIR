@@ -4,7 +4,7 @@ import numpy as np
 import os
 
 # geometrized length unit (cm -> code units), same value as GR1D_module.F90
-length_gf = 6.77140812e-06
+length_gf = 2.99792458e10**2 / (6.67408e-8 * 1.98848e33)  # c^2/(G Msun), src/physconst.F90
 
 exp_dictionary = {'Lambda_MLT': 0, \
               'M1_anue_aveenergy_fluid_rad': 0, \
