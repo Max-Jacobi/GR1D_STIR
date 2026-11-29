@@ -5,7 +5,7 @@ All commands from the repository root.
 
 1. Profiles (not tracked, see .gitignore)
 
-   D=/home/mjacobi/Documents/Projects/GR1D_transitionEOS/progenitors/marchant2019
+   D=<directory with the Zenodo 3786599 download>
    tar xJf $D/preSN.tar.xz -C $D preSN/preSN_100_00.data preSN/preSN_200_00.data
    python3 profiles/mesa2gr1d.py $D/preSN/preSN_100_00.data profiles/pisn_he100.short
    python3 profiles/mesa2gr1d.py $D/preSN/preSN_200_00.data profiles/pisn_he200.short
@@ -18,6 +18,13 @@ All commands from the repository root.
 
 2. Build (serial make) and run
 
+   The parfiles expect the SFHo table (stellarcollapse.org,
+   Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5) in tables/.
+   Link or copy it there, the directory is not tracked. The network sources
+   are in src/burn/pynucnet_aprox13, copy them to src/burn/pynucnet first.
+
+   mkdir -p tables && ln -s <path to the table> tables/
+   cp -r src/burn/pynucnet_aprox13 src/burn/pynucnet
    make
    mkdir -p runs
    ./GR1D pisn/pisn_he100.par > runs/pisn_he100.log 2>&1

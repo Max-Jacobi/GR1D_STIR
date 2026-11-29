@@ -40,7 +40,7 @@ eoskey			=	3		# hybrid: 1
 						# poly: 2
 						# hot nuclear: 3
 						# ideal: 4
-eos_table_name 		= "/home/mjacobi/Documents/Projects/GR1D_transitionEOS/tables/Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5"
+eos_table_name 		= "tables/Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5"
 eos_table_mref = 931.49410d0
 eos_table_has_me = 0
 limit_EoS_table   = 0

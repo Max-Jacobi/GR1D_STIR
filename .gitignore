@@ -10,3 +10,4 @@ build.log
 runs/
 profiles/*_net30.short*
 profiles/pisn_he*.short*
+tables
