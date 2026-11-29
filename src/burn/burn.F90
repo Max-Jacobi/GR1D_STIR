@@ -104,7 +104,7 @@ contains
     logical, intent(out)   :: converged
     integer, intent(out)   :: nsub
 
-    real(8) :: Ynew(nspec), tdone, h, e_step, change
+    real(8) :: Ynew(nspec), tdone, h, change
     integer :: ntry
     logical :: ok
 
@@ -115,7 +115,7 @@ contains
     do ntry = 1, max_substeps
       h = min(h, dt - tdone)
       Ynew = Y
-      call burn_newton(rho, T, Ynew, h, e_step, ok)
+      call burn_newton(rho, T, Ynew, h, converged=ok)
       change = 0.0d0
       if (ok) change = maxval(abs(Ynew - Y)*aion / max(Y*aion, substep_xfloor))
       if (ok .and. change <= substep_tol) then
@@ -138,11 +138,12 @@ contains
   ! Backward-Euler step with Newton-Raphson.
   ! Solves  Y^{n+1} - Y^n - dt*f(Y^{n+1}) = 0
   ! using   [I - dt*J] * delta = -(Y^k - Y^n - dt*f(Y^k))
-  ! Energy via trapezoidal: e = 0.5*(edot_in + edot_out)*dt
+  ! Energy via trapezoidal: e = 0.5*(edot_in + edot_out)*dt, only if e_step is
+  ! present (costs two extra network evaluations; burn_substep does not need it)
   subroutine burn_newton(rho, T, Y, dt, e_step, converged)
     real(8), intent(in)    :: rho, T, dt
     real(8), intent(inout) :: Y(nspec)     ! in: Y^n; out: Y^{n+1}
-    real(8), intent(out)   :: e_step
+    real(8), intent(out), optional :: e_step
     logical, intent(out)   :: converged
 
     real(8) :: Y_n(nspec), Y_k(nspec), X_k(nspec)
@@ -157,11 +158,13 @@ contains
     Y_k = Y
 
     ! edot at start
-    X_k = Y_n * aion
-    f_n = 0.0d0; enu_weak = 0.0d0
-    call rhs_f(rho, T, X_k, f_n, enu_weak)
-    call ener_gener_f(f_n, enuc_n)
-    enuc_n = enuc_n + enu_weak
+    if (present(e_step)) then
+      X_k = Y_n * aion
+      f_n = 0.0d0; enu_weak = 0.0d0
+      call rhs_f(rho, T, X_k, f_n, enu_weak)
+      call ener_gener_f(f_n, enuc_n)
+      enuc_n = enuc_n + enu_weak
+    end if
 
     do iter = 1, max_newton
       X_k = Y_k * aion
@@ -198,13 +201,15 @@ contains
     if (.not. converged) return
 
     ! edot at end
-    X_k = Y_k * aion
-    f_k = 0.0d0; enu_weak = 0.0d0
-    call rhs_f(rho, T, X_k, f_k, enu_weak)
-    call ener_gener_f(f_k, enuc_k)
-    enuc_k = enuc_k + enu_weak
+    if (present(e_step)) then
+      X_k = Y_k * aion
+      f_k = 0.0d0; enu_weak = 0.0d0
+      call rhs_f(rho, T, X_k, f_k, enu_weak)
+      call ener_gener_f(f_k, enuc_k)
+      enuc_k = enuc_k + enu_weak
 
-    e_step = 0.5d0 * (enuc_n + enuc_k) * dt
+      e_step = 0.5d0 * (enuc_n + enuc_k) * dt
+    end if
     Y = max(Y_k, 1.0d-50)   ! same floor as after advection
 
   end subroutine burn_newton

@@ -4,6 +4,9 @@ subroutine restart_output_h5
   use GR1D_module
   use hdf5
   use nulibtable
+#ifdef HAVE_BURN
+  use composition, only: nspec
+#endif
 #if HAVE_LEAK_ROS
   use leakage_rosswog, only : leak_tau, have_old_tau
 #endif
@@ -658,6 +661,107 @@ subroutine restart_output_h5
 
   endif
 
+  !sound speed set by SetTimeStep, so that a restart need not call it again
+  rank = 1
+  dims1(1) = n1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "cs2", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, cs2, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  !running diagnostics (outflow integrals, maxima)
+  rank = 1
+  dims1(1) = 1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_mass_out", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_mass_out, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_ekin_out", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_ekin_out, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_tc_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_tc_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_rhoc_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_rhoc_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_t_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_t_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+#ifdef HAVE_BURN
+  !composition and burn diagnostics
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "energy_nuc", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, energy_nuc, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "energy_nu_thermal", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_thermal, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  dims1(1) = n1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "enuc_burn", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enuc_burn, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "enu_thermal", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  rank = 2
+  dims2(1) = nspec
+  dims2(2) = n1
+  call h5screate_simple_f(rank, dims2, dspace_id, error)
+  call h5dcreate_f(file_id, "Yion", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+#endif
+
   if (cerror.ne.0) then
      write(*,*) "We have errors on writing HDF5 restart file", cerror
      stop
@@ -689,7 +793,7 @@ contains
       write(outnt,"(i10.10)") nt
       fname = trim(adjustl(outdir))//"/"//trim(adjustl(varname))&
            &//"_nt_"//outnt
-      write(outtime,"(f11.7)") time
+      write(outtime,"(f15.7)") time   ! f11.7 overflowed at 1000 s
       fname = trim(adjustl(fname))//"_time_"//trim(adjustl(outtime))&
            &//"."//trim(adjustl(suffix))
 
@@ -702,6 +806,9 @@ subroutine restart_init_h5
   use GR1D_module
   use nulibtable
   use hdf5
+#ifdef HAVE_BURN
+  use composition, only: nspec
+#endif
 #if HAVE_LEAK_ROS
   use leakage_rosswog, only : leak_tau,have_old_tau
 #endif
@@ -712,6 +819,7 @@ subroutine restart_init_h5
   real*8 x1_16,D_16,S_16,T_16,press_16,X_16,Y_16,temp_16
 
   integer :: tint, dtint, tdumpint, tmsint
+  logical :: have_dset
   real*8 :: ttemp
   
   integer error,rank,cerror
@@ -1161,6 +1269,89 @@ subroutine restart_init_h5
      cerror = cerror + error
 
   endif
+
+  !sound speed; absent in old restart files, which then call SetTimeStep again
+  dims1(1) = n1
+  call h5lexists_f(file_id, "cs2", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "cs2", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, cs2, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+     restart_skip_timestep = .true.
+  endif
+
+  !running diagnostics (outflow integrals, maxima); absent in old restart files
+  dims1(1) = 1
+  call h5lexists_f(file_id, "diag_mass_out", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "diag_mass_out", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_mass_out, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_ekin_out", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_ekin_out, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_tc_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_tc_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_rhoc_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_rhoc_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_t_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_t_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+  else
+     write(*,*) "WARNING: restart file has no running diagnostics (old file)."
+     write(*,*) "         Outflow integrals and maxima restart from zero."
+  endif
+
+#ifdef HAVE_BURN
+  !composition and burn diagnostics
+  call h5lexists_f(file_id, "Yion", have_dset, error)
+  if (.not.have_dset) then
+     write(*,*) "Restart file has no composition (Yion): it was written before"
+     write(*,*) "Yion was added to the restart files and cannot be used with the network."
+     stop "Aborting!"
+  endif
+  call h5dopen_f(file_id, "energy_nuc", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nuc, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  call h5dopen_f(file_id, "energy_nu_thermal", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_thermal, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  dims1(1) = n1
+  call h5dopen_f(file_id, "enuc_burn", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enuc_burn, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  call h5dopen_f(file_id, "enu_thermal", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  dims2(1) = nspec
+  dims2(2) = n1
+  call h5dopen_f(file_id, "Yion", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+#endif
 
   if (cerror.ne.0) then
      write(*,*) "Error(s) reading in HDF5 restart file", cerror

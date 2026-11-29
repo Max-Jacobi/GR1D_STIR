@@ -20,6 +20,7 @@ module GR1D_module
   logical force_restart_output
   logical wipe_outdir
   logical do_restart
+  logical :: restart_skip_timestep = .false.  ! dt, temp and cs2 come from the restart file
 
   integer profile_type   !1 for .short
   logical WHW02
