@@ -150,7 +150,7 @@ burn/sneut5.o: burn/sneut5.F90
 
 # main objects that `use burn` / `use composition` / `use wlHelmholtzEOS` need those .mod files first
 start.o Step.o: burn/burn.o burn/nse.o burn/sneut5.o
-start.o eos.o: helmeos/helmholtzEOS.o
+GR1D_module.o start.o eos.o: helmeos/helmholtzEOS.o
 # eos.o uses the nuc_eos `eosmodule` (offset-table grids); needs its .mod built first
 eos.o: nuc_eos/nuc_eos.a
 start.o Step.o eos.o allocate_vars.o map_profile.o analysis.o: burn/composition.o

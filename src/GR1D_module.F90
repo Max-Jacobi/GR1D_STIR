@@ -1,6 +1,11 @@
 ! -*-f90-*-
 module GR1D_module
 
+#ifdef HAVE_BURN
+  ! MeV, the reference baryon mass m_u, from the one constant set
+  use wlHelmholtzEOS, only: eos_amu => amu_mev
+#endif
+
   character*80 :: input_file = "parameters"
 
   ! parameters to be read
@@ -423,17 +428,16 @@ module GR1D_module
   ! volume integrals of the two [erg/s] and their running time integrals [erg]
   real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
   real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
-  ! Rest mass density and eps are per Fe56 baryon mass in the code and in both
-  ! EOS: rho = eos_mfe n_b, rho (1+eps) = energy density. Both tables are
-  ! rescaled once on load (start.F90), nothing is converted per call.
-  real*8,parameter :: eos_amu = 931.49410d0                  ! MeV, baryon mass in the raw EOS tables
-  real*8,parameter :: eos_mfe = eos_amu - 60.60716d0/56.0d0  ! MeV, atomic mass of Fe56 / 56
+  ! Rest mass density and eps are per atomic mass unit in the code and in both
+  ! EOS: rho = eos_amu n_b, rho (1+eps) = energy density, so eps contains the
+  ! atomic mass excesses and can be negative (CONVENTIONS.md section 1). The
+  ! nuc_eos table is rescaled once on load (start.F90), nothing is converted per call.
   ! Convention of the raw nuc_eos table. It is not stored in the file and
   ! differs between tables, so mref and has_me must be given in the input:
   !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
-  !   Hempel SFHo:             eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
+  !   Hempel SFHo:             eos_table_mref = 931.49410242 (amu),  eos_table_has_me = 0
   ! (found by comparing with Helmholtz at 1e7 g/cc, helmeos/mref_check.f90)
-  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density
+  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density (CompOSE: 939.56542)
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5

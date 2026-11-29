@@ -111,7 +111,8 @@ subroutine con2prim_1
               W(i) = 1.0d0
               rho(i) = q(i,1)/X(i)
               eps(i) = (q(i,3)+q(i,1)-q(i,1)/X(i))/rho(i)
-              if (eps(i).lt.1.d-10) then
+              ! table EOS: eps contains the mass excess and may be negative
+              if (eps(i).lt.1.d-10.and.eoskey.ne.3) then
                  write(*,*) 'Help 1!!',i,eps(i),q(i,3),q(i,1),rho(i)/rho_gf,X(i)
                  eps(i)=1.d-10
                  stop
@@ -271,7 +272,8 @@ subroutine con2prim_1
               rho(i) = q(i,1)/X(i)
               eps(i) = (q(i,3)+q(i,1)-q(i,1)/X(i))/rho(i)
               W(i) = 1.0d0
-              if (eps(i).lt.1.d-10) then
+              ! table EOS: eps contains the mass excess and may be negative
+              if (eps(i).lt.1.d-10.and.eoskey.ne.3) then
                  eps(i)=1.d-10
                  write(*,*) 'Help 2!!',i
                  stop

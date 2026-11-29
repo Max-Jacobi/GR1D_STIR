@@ -792,7 +792,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   real*8,  intent(out)   :: xdpderho, xdpdrhoe, xmunu
   integer, intent(out)   :: keyerr
 
-  real*8 :: Y(nspec), abar, zbar, e_offset
+  real*8 :: Y(nspec), abar, zbar, ychg, e_offset
   real*8 :: t_lo_mev, t_hi_mev, e_lo, e_hi, e_target
   real*8 :: tk_h, e_h, dedt_h, dfdt, d(6)
   integer :: regime
@@ -808,6 +808,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   Y    = Yion(:,i)
   abar = 1.0d0 / sum(Y)
   zbar = abar * sum(zion * Y)
+  ychg = sum(Y, mask=zion.gt.0.0d0)   ! Coulomb: charged species only
   call get_energy_offset(Y, e_offset)
 
   ! GR1D carries temperature in MeV (nuc_eos convention); the thresholds
@@ -834,9 +835,9 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
         t_lo_mev = 1.0001d0*eos_tempmin
         t_hi_mev = 0.9999d0*eos_tempmax
         if (keytemp .eq. 0) then
-           call blend_state(xrho,t_lo_mev,xye,abar,zbar,e_offset,rfeps, &
+           call blend_state(xrho,t_lo_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
                 e_lo,d(1),d(2),d(3),d(4),d(5),d(6),dfdt,keyerr)
-           call blend_state(xrho,t_hi_mev,xye,abar,zbar,e_offset,rfeps, &
+           call blend_state(xrho,t_hi_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
                 e_hi,d(1),d(2),d(3),d(4),d(5),d(6),dfdt,keyerr)
         end if
      end if
@@ -849,7 +850,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
         regime = REG_BLEND
      end if
   else
-     call classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,e_offset,Y, &
+     call classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,ychg,e_offset,Y, &
           t_lo_mev,t_hi_mev,rfeps, regime,e_lo,e_hi)
   end if
 
@@ -861,7 +862,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
      if (keytemp .eq. 1) then
         tk_h = xtemp * temp_mev_to_kelvin
         e_h  = xenr
-        call eval_helm(xrho,tk_h,abar,zbar,e_offset,e_h, &
+        call eval_helm(xrho,tk_h,abar,zbar,ychg,e_offset,e_h, &
              1,xprs,xent,xcs2,dedt_h,xdpderho,xdpdrhoe)
         xenr = e_h
      else
@@ -873,7 +874,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
         tk_h = max(xtemp*temp_mev_to_kelvin, 1.0d4)
         if (eos_switch .eq. 'T') tk_h = min(tk_h, T_eos_low)
         e_h  = xenr
-        call eval_helm(xrho,tk_h,abar,zbar,e_offset,e_h, &
+        call eval_helm(xrho,tk_h,abar,zbar,ychg,e_offset,e_h, &
              0,xprs,xent,xcs2,dedt_h,xdpderho,xdpdrhoe)   ! eos_input_re
         xtemp = tk_h / temp_mev_to_kelvin
      end if
@@ -889,10 +890,10 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
 
      e_target = xenr
      if (keytemp .eq. 0) then
-        call blend_invert(i,xrho,xye,xenr,abar,zbar,e_offset,Y, &
+        call blend_invert(i,xrho,xye,xenr,abar,zbar,ychg,e_offset,Y, &
              t_lo_mev,t_hi_mev,e_lo,e_hi,rfeps, xtemp)
      end if
-     call blend_state(xrho,xtemp,xye,abar,zbar,e_offset,rfeps, &
+     call blend_state(xrho,xtemp,xye,abar,zbar,ychg,e_offset,rfeps, &
           xenr,xprs,xent,xcs2,xdedt,xdpderho,xdpdrhoe,dfdt,keyerr)
      ! keytemp=0: hand back the caller's target energy untouched (the
      ! converged blended energy equals it to within the solver tolerance)
@@ -930,7 +931,7 @@ end subroutine nuc_helm_eos_short
 ! the branch it was on last step and is exactly right for the map_profile
 ! round trip (keytemp=1 at temp(i), then keytemp=0 on the eps it just made).
 ! ---------------------------------------------------------------------------
-subroutine classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,e_offset,Y, &
+subroutine classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,ychg,e_offset,Y, &
      t_lo_mev,t_hi_mev,rfeps, regime,e_lo,e_hi)
 
   use composition, only: nspec
@@ -938,7 +939,7 @@ subroutine classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,e_offset,Y, &
   implicit none
 
   integer, intent(in)  :: i
-  real*8,  intent(in)  :: xrho, xtemp, xye, xenr, abar, zbar, e_offset
+  real*8,  intent(in)  :: xrho, xtemp, xye, xenr, abar, zbar, ychg, e_offset
   real*8,  intent(in)  :: Y(nspec), t_lo_mev, t_hi_mev, rfeps
   integer, intent(out) :: regime
   real*8,  intent(out) :: e_lo, e_hi
@@ -951,7 +952,7 @@ subroutine classify_regime(i,xrho,xtemp,xye,xenr,abar,zbar,e_offset,Y, &
   ! BOTH seams, always.  Returning REG_COLD as soon as xenr <= e_lo, without
   ! ever looking at e_hi, cannot tell a normal window from an inverted one --
   ! and in an inverted window that test is not a classification at all.
-  call seam_energy_cold(xrho,abar,zbar,e_offset, e_lo)
+  call seam_energy_cold(xrho,abar,zbar,ychg,e_offset, e_lo)
   call seam_energy_hot (xrho,xye,t_hi_mev,rfeps, e_hi)
 
   cold_ok = (xenr .le. e_lo)
@@ -982,19 +983,19 @@ end subroutine classify_regime
 ! ---------------------------------------------------------------------------
 ! Helmholtz energy [erg/g] at the cold seam T_eos_low (offset included).
 ! ---------------------------------------------------------------------------
-subroutine seam_energy_cold(xrho,abar,zbar,e_offset, e_lo)
+subroutine seam_energy_cold(xrho,abar,zbar,ychg,e_offset, e_lo)
 
   use GR1D_module, only: T_eos_low
   implicit none
 
-  real*8, intent(in)  :: xrho, abar, zbar, e_offset
+  real*8, intent(in)  :: xrho, abar, zbar, ychg, e_offset
   real*8, intent(out) :: e_lo
 
   real*8 :: tk, p, ent, cs2, dedt, dpde, dpdr
 
   tk   = T_eos_low
   e_lo = 0.0d0
-  call eval_helm(xrho,tk,abar,zbar,e_offset,e_lo,1,p,ent,cs2,dedt,dpde,dpdr)
+  call eval_helm(xrho,tk,abar,zbar,ychg,e_offset,e_lo,1,p,ent,cs2,dedt,dpde,dpdr)
 
 end subroutine seam_energy_cold
 
@@ -1077,14 +1078,14 @@ end subroutine warn_inverted_window
 ! map_profile round trip and in evolution starts essentially AT the root, and
 ! which promotes itself to rtsafe the moment a sign change appears.
 ! ---------------------------------------------------------------------------
-subroutine blend_invert(i,xrho,xye,xenr,abar,zbar,e_offset,Y, &
+subroutine blend_invert(i,xrho,xye,xenr,abar,zbar,ychg,e_offset,Y, &
      t_lo_mev,t_hi_mev,e_lo,e_hi,rfeps, xtemp)
 
   use composition, only: nspec
   implicit none
 
   integer, intent(in)    :: i
-  real*8,  intent(in)    :: xrho, xye, xenr, abar, zbar, e_offset
+  real*8,  intent(in)    :: xrho, xye, xenr, abar, zbar, ychg, e_offset
   real*8,  intent(in)    :: Y(nspec), t_lo_mev, t_hi_mev, e_lo, e_hi, rfeps
   real*8,  intent(inout) :: xtemp
 
@@ -1106,7 +1107,7 @@ subroutine blend_invert(i,xrho,xye,xenr,abar,zbar,e_offset,Y, &
 
   do it = 1, maxit
 
-     call blend_state(xrho,t,xye,abar,zbar,e_offset,rfeps, &
+     call blend_state(xrho,t,xye,abar,zbar,ychg,e_offset,rfeps, &
           e,p,ent,cs2,dedt,dpde,dpdr,dfdt,keyerr)
      f = e - xenr
 
@@ -1185,7 +1186,7 @@ subroutine blend_invert(i,xrho,xye,xenr,abar,zbar,e_offset,Y, &
   write(*,*) '  last f     = ', f
   write(*,*) '  bracketed  = ', bracketed
   write(*,*) '  bracket    = ', a, b
-  call blend_diagnostics(i,xrho,xye,xenr,abar,zbar,e_offset,e_lo,e_hi,Y)
+  call blend_diagnostics(i,xrho,xye,xenr,abar,zbar,ychg,e_offset,e_lo,e_hi,Y)
   STOP 'nuc_helm_eos_short: blended keytemp=0 inversion failed'
 
 end subroutine blend_invert
@@ -1193,13 +1194,13 @@ end subroutine blend_invert
 ! ---------------------------------------------------------------------------
 ! Zone diagnostics shared by the blend-window failure paths.
 ! ---------------------------------------------------------------------------
-subroutine blend_diagnostics(i,xrho,xye,xenr,abar,zbar,e_offset,e_lo,e_hi,Y)
+subroutine blend_diagnostics(i,xrho,xye,xenr,abar,zbar,ychg,e_offset,e_lo,e_hi,Y)
 
   use composition, only: nspec
   implicit none
 
   integer, intent(in) :: i
-  real*8,  intent(in) :: xrho, xye, xenr, abar, zbar, e_offset, e_lo, e_hi
+  real*8,  intent(in) :: xrho, xye, xenr, abar, zbar, ychg, e_offset, e_lo, e_hi
   real*8,  intent(in) :: Y(nspec)
 
   write(*,*) '  zone i     = ', i
@@ -1229,13 +1230,13 @@ end subroutine blend_diagnostics
 ! the dw/dT term, i.e. it is the full derivative of the blended energy that the
 ! root find needs, and differs from dedt inside the window.
 ! ---------------------------------------------------------------------------
-subroutine blend_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
+subroutine blend_state(xrho,t_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
      e,p,ent,cs2,dedt,dpderho,dpdrhoe,dfdt,keyerr)
 
   use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, eos_switch
   implicit none
 
-  real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, e_offset, rfeps
+  real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, ychg, e_offset, rfeps
   real*8,  intent(out) :: e, p, ent, cs2, dedt, dpderho, dpdrhoe, dfdt
   integer, intent(out) :: keyerr
 
@@ -1255,7 +1256,7 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,e_offset,rfeps, &
   if (w .lt. 1.0d0) then
      tk_h = tk
      e_h  = 0.0d0
-     call eval_helm(xrho,tk_h,abar,zbar,e_offset,e_h, &
+     call eval_helm(xrho,tk_h,abar,zbar,ychg,e_offset,e_h, &
           1,p_h,ent_h,cs2_h,dedt_h,dpde_h,dpdr_h)
      dedt_h = dedt_h * temp_mev_to_kelvin   ! cv per Kelvin -> per MeV
   end if
@@ -1309,14 +1310,14 @@ end subroutine blend_state
 ! cs2 is returned as the NEWTONIAN gam1*p/rho [cm^2/s^2]; the relativistic
 ! correction is applied uniformly by the caller, exactly as for nuc_eos.
 ! ---------------------------------------------------------------------------
-subroutine eval_helm(rho,temp,abar,zbar,e_offset,enr,keytemp, &
+subroutine eval_helm(rho,temp,abar,zbar,ychg,e_offset,enr,keytemp, &
      prs,ent,cs2,dedt,dpderho,dpdrhoe)
 
   use wlHelmholtzEOS, only: HelmholtzStateType, HelmEOS, &
                             eos_input_rt, eos_input_re
   implicit none
 
-  real*8,  intent(in)    :: rho, abar, zbar, e_offset
+  real*8,  intent(in)    :: rho, abar, zbar, ychg, e_offset
   real*8,  intent(inout) :: temp, enr
   integer, intent(in)    :: keytemp
   real*8,  intent(out)   :: prs, ent, cs2, dedt, dpderho, dpdrhoe
@@ -1328,6 +1329,7 @@ subroutine eval_helm(rho,temp,abar,zbar,e_offset,enr,keytemp, &
   st % abar     = abar
   st % zbar     = zbar
   st % ye       = zbar/abar
+  st % ychg     = ychg
   st % e_offset = e_offset
 
   if (keytemp .eq. 1) then
@@ -1383,13 +1385,14 @@ subroutine blend_weight(tk, xrho, w)
 end subroutine blend_weight
 
 ! ---------------------------------------------------------------------------
-! Nuclear rest-mass contribution of the composition [erg/g], added to the
-! Helmholtz thermal energy so its zero-point matches the tabulated nuc_eos:
-!     e_offset = (1/m_u) sum_i Dm_i Y_i ,   Dm_i = m_i - A_i m_u  (mass excess)
+! Rest-mass contribution of the composition [erg/g], added to the Helmholtz
+! thermal energy (CONVENTIONS.md section 1):
+!     e_offset = c^2 sum_i Y_i Delta_i / m_u ,   Delta_i = M_i(atomic) - A_i m_u
+! It is negative for anything heavier than C12, down to -1.1619d-3 c^2 for Fe56.
 ! nuclei_mass_excess is in MeV and includes the free nucleons.
 subroutine get_energy_offset(Y, e_offset)
 
-  use GR1D_module, only: mev_to_erg, amu_cgs, eos_amu, eos_mfe
+  use GR1D_module, only: clite, eos_amu
   use composition, only: nspec, nuclei_mass_excess, zion
   implicit none
 
@@ -1397,11 +1400,10 @@ subroutine get_energy_offset(Y, e_offset)
   real*8, intent(out) :: e_offset
   real*8, parameter :: m_e_mev = 0.51099895d0
 
-  ! ATOMIC masses (composition stores nuclear mass excesses, so the Z electron
-  ! masses go back in) relative to Fe56, per gram of the Fe56 baryon mass.
-  ! This matches the rescaled nuc_eos table, whose zero includes the electrons.
-  e_offset = mev_to_erg/amu_cgs * eos_amu/eos_mfe * &
-       (sum((nuclei_mass_excess + zion*m_e_mev) * Y) + eos_amu - eos_mfe)
+  ! ATOMIC mass excesses (composition stores nuclear ones, so the Z electron
+  ! masses go back in). This matches the rescaled nuc_eos table, whose zero
+  ! includes the electrons.
+  e_offset = clite**2/eos_amu * sum((nuclei_mass_excess + zion*m_e_mev) * Y)
 
 end subroutine get_energy_offset
 #endif

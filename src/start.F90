@@ -58,9 +58,10 @@ subroutine start
   call composition_init(track_free_nucleons)
   call nse_init
   ! load the Helmholtz EOS table once (used by the composite EOS in the burn regime)
-  ! both EOS on the Fe56 baryon mass (see GR1D_module): rho = eos_mfe n_b,
-  ! eps = energy per baryon above eos_mfe, per gram of eos_mfe
-  call ReadHelmTable(helm_table_name,eos_amu/eos_mfe)
+  ! both EOS on the atomic mass unit (see GR1D_module): rho = eos_amu n_b,
+  ! eps = energy per baryon above eos_amu, per gram of eos_amu. The Helmholtz
+  ! table is read as it is
+  call ReadHelmTable(helm_table_name)
   if (eoskey.eq.3) call rescale_nuc_table
 #endif
 
@@ -195,18 +196,18 @@ end subroutine start
 
 #ifdef HAVE_BURN
 ! nuc_eos table from its own convention (rho = eos_table_mb n_b, energy from
-! eos_table_mref, with or without the electron rest mass) to the Fe56 baryon
-! mass with the electron rest mass included, once after loading.
+! eos_table_mref, with or without the electron rest mass) to the atomic mass
+! unit with the electron rest mass included, once after loading.
 subroutine rescale_nuc_table
-  use GR1D_module, only: eos_mfe,eos_amu,eos_table_mb,eos_table_mref, &
-       eos_table_has_me,mev_to_erg,amu_cgs
+  use GR1D_module, only: eos_amu,eos_table_mb,eos_table_mref, &
+       eos_table_has_me,clite
   use eosmodule, only: logrho,ye,nye,alltables,energy_shift,eos_rhomin,eos_rhomax
   implicit none
   real*8 rs,pergram
   real*8,parameter :: m_e_mev = 0.51099895d0
   integer k
-  rs = eos_table_mb/eos_mfe                          ! rho_table/rho_code
-  pergram = mev_to_erg/(amu_cgs*eos_table_mb/eos_amu) ! MeV/baryon -> erg per table gram
+  rs = eos_table_mb/eos_amu            ! rho_table/rho_code
+  pergram = clite**2/eos_table_mb      ! MeV/baryon -> erg per table gram
   logrho = logrho - log10(rs)
   eos_rhomin = eos_rhomin/rs
   eos_rhomax = eos_rhomax/rs
@@ -218,7 +219,11 @@ subroutine rescale_nuc_table
      enddo
   endif
   alltables(:,:,:,2) = alltables(:,:,:,2) + log10(rs)
-  energy_shift = (energy_shift - (eos_table_mref-eos_mfe)*pergram)*rs
+  energy_shift = (energy_shift - (eos_table_mref-eos_amu)*pergram)*rs
+  ! eps reaches -1.1619d-3 c^2 (cold Fe56) and the table is interpolated in
+  ! log10(eps + energy_shift)
+  if (energy_shift .lt. 1.17d-3*clite**2) write(*,*) &
+       "WARNING rescale_nuc_table: energy_shift < 1.17d-3 c^2, table cannot hold all eps < 0:", energy_shift
   alltables(:,:,:,5) = alltables(:,:,:,5)*rs    ! cs2 = dp/drho|s
   alltables(:,:,:,6) = alltables(:,:,:,6)*rs    ! dedt
   alltables(:,:,:,7) = alltables(:,:,:,7)*rs    ! dpdrhoe
