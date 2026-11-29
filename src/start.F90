@@ -60,7 +60,7 @@ subroutine start
   ! load the Helmholtz EOS table once (used by the composite EOS in the burn regime)
   ! both EOS on the atomic mass unit (see GR1D_module): rho = eos_amu n_b,
   ! eps = energy per baryon above eos_amu, per gram of eos_amu. The Helmholtz
-  ! table is read as it is
+  ! table is entered with n_e (ReadHelmTable applies Timmes' N_A times m_u)
   call ReadHelmTable(helm_table_name)
   if (eoskey.eq.3) call rescale_nuc_table
 #endif

@@ -25,6 +25,8 @@ MODULE wlHelmholtzEOS
   ! baryons per gram of rho, rho = m_u n_b. ReadHelmTable(file,rs) can change
   ! the baryon mass to m_u/rs and rescales the electron table to match
   REAL(8) :: avn = avn0
+  ! Timmes' N_A: the electron table is indexed by n_e/avn_table, not by ye*rho
+  REAL(8), PARAMETER  :: avn_table = 6.02214179d+23
   REAL(8), PARAMETER  :: h_cgs     = 2.0d0*pi*hbarc/cvel ! Planck's constant [g cm^2 s^{-1}]
   REAL(8), PARAMETER  :: kmev      = kerg/ergmev   ! Boltzmann's constant [MeV K^{-1}]
 
@@ -208,7 +210,7 @@ CONTAINS
 
     INTEGER :: imax, jmax, i, j, lun, ios
     REAL(8) :: tlo, thi, tstp, dlo, dhi, dstp, tsav, dsav
-    REAL(8) :: dth, ddn
+    REAL(8) :: dth, ddn, rsl
 
     imax = iDensMax   ! 541 density points
     jmax = iTempMax   ! 201 temperature points
@@ -293,31 +295,33 @@ CONTAINS
 
     CLOSE(lun)
 
-    ! baryon mass amu/rs: the table is per gram of d = ye*rho with 1 g = avn0
-    ! baryons. Same electrons per baryon -> d/rs, specific quantities *rs,
-    ! one more factor rs per d-derivative. ef (eta) and xf (n_e) keep their values.
+    ! the table is per gram of d = n_e/avn_table and rho has avn baryons per
+    ! gram (avn0, or avn0*rs for a baryon mass m_u/rs). Same electrons per
+    ! baryon -> d/rsl, specific quantities *rsl, one more factor rsl per
+    ! d-derivative. ef (eta) and xf (n_e) keep their values.
     IF (PRESENT(rs)) THEN
       avn = avn0*rs
       kergavo = kerg*avn
-      eos_helm_table % d = eos_helm_table % d / rs
-      eos_helm_table % f     = eos_helm_table % f     * rs
-      eos_helm_table % ft    = eos_helm_table % ft    * rs
-      eos_helm_table % ftt   = eos_helm_table % ftt   * rs
-      eos_helm_table % fd    = eos_helm_table % fd    * rs**2
-      eos_helm_table % fdt   = eos_helm_table % fdt   * rs**2
-      eos_helm_table % fdtt  = eos_helm_table % fdtt  * rs**2
-      eos_helm_table % fdd   = eos_helm_table % fdd   * rs**3
-      eos_helm_table % fddt  = eos_helm_table % fddt  * rs**3
-      eos_helm_table % fddtt = eos_helm_table % fddtt * rs**3
-      eos_helm_table % dpdf   = eos_helm_table % dpdf   * rs
-      eos_helm_table % dpdft  = eos_helm_table % dpdft  * rs
-      eos_helm_table % dpdfd  = eos_helm_table % dpdfd  * rs**2
-      eos_helm_table % dpdfdt = eos_helm_table % dpdfdt * rs**2
-      eos_helm_table % efd  = eos_helm_table % efd  * rs
-      eos_helm_table % efdt = eos_helm_table % efdt * rs
-      eos_helm_table % xfd  = eos_helm_table % xfd  * rs
-      eos_helm_table % xfdt = eos_helm_table % xfdt * rs
     END IF
+    rsl = avn/avn_table
+    eos_helm_table % d = eos_helm_table % d / rsl
+    eos_helm_table % f     = eos_helm_table % f     * rsl
+    eos_helm_table % ft    = eos_helm_table % ft    * rsl
+    eos_helm_table % ftt   = eos_helm_table % ftt   * rsl
+    eos_helm_table % fd    = eos_helm_table % fd    * rsl**2
+    eos_helm_table % fdt   = eos_helm_table % fdt   * rsl**2
+    eos_helm_table % fdtt  = eos_helm_table % fdtt  * rsl**2
+    eos_helm_table % fdd   = eos_helm_table % fdd   * rsl**3
+    eos_helm_table % fddt  = eos_helm_table % fddt  * rsl**3
+    eos_helm_table % fddtt = eos_helm_table % fddtt * rsl**3
+    eos_helm_table % dpdf   = eos_helm_table % dpdf   * rsl
+    eos_helm_table % dpdft  = eos_helm_table % dpdft  * rsl
+    eos_helm_table % dpdfd  = eos_helm_table % dpdfd  * rsl**2
+    eos_helm_table % dpdfdt = eos_helm_table % dpdfdt * rsl**2
+    eos_helm_table % efd  = eos_helm_table % efd  * rsl
+    eos_helm_table % efdt = eos_helm_table % efdt * rsl
+    eos_helm_table % xfd  = eos_helm_table % xfd  * rsl
+    eos_helm_table % xfdt = eos_helm_table % xfdt * rsl
 
     ! spacing helpers used by the quintic interpolation in FullHelmEOS
     DO j = 1, jmax-1
