@@ -1,3 +1,6 @@
 pynucnet
-pynucnet_*
+pynucnet_net30
 nse_sets
+*.o
+*.mod
+burn_test
