@@ -9,18 +9,24 @@ MODULE wlHelmholtzEOS
   REAL(8), PARAMETER :: dtol = 1.0d-8
 
   REAL(8), PARAMETER  :: pi        = 3.1415926535897932385d0 ! pi
-  REAL(8), PARAMETER  :: avn0      = 6.022141d+23  ! avogadro's number
-  REAL(8), PARAMETER  :: rmu       = 1.0d0/avn0    ! atomic mass unit (ion mass in sioncon)
-  ! baryons per gram of rho. 1/amu by default, ReadHelmTable(file,rs) changes
-  ! the baryon mass to amu/rs and rescales the electron table to match
+  ! The one set of physical constants (CONVENTIONS.md section 2). c, k_B and MeV
+  ! are the CODATA 2014 values of AthenaK's unit_system.hpp. m_u, m_e, hbar c and
+  ! alpha are CODATA 2018. Everything else is derived from these seven.
+  REAL(8), PARAMETER, PUBLIC :: cvel     = 2.99792458d10    ! velocity of light [cm s^{-1}]
+  REAL(8), PARAMETER, PUBLIC :: kerg     = 1.38064852d-16   ! Boltzmann's constant [erg K^{-1}]
+  REAL(8), PARAMETER, PUBLIC :: ergmev   = 1.6021766208d-6  ! ergs per MeV
+  REAL(8), PARAMETER, PUBLIC :: amu_mev  = 931.49410242d0   ! atomic mass unit [MeV]
+  REAL(8), PARAMETER, PUBLIC :: me_mev   = 0.51099895000d0  ! electron mass [MeV]
+  REAL(8), PARAMETER, PUBLIC :: hbarc_mevfm = 197.3269804d0 ! hbar c [MeV fm]
+  REAL(8), PARAMETER, PUBLIC :: alpha_fs = 7.2973525693d-3  ! fine-structure constant
+  REAL(8), PARAMETER  :: hbarc     = hbarc_mevfm*ergmev*1.0d-13 ! hbar c [erg cm]
+  REAL(8), PARAMETER  :: avn0      = cvel*cvel/(amu_mev*ergmev) ! 1/m_u [g^{-1}]
+  REAL(8), PARAMETER  :: rmu       = 1.0d0/avn0    ! atomic mass unit [g] (ion mass in sioncon)
+  ! baryons per gram of rho, rho = m_u n_b. ReadHelmTable(file,rs) can change
+  ! the baryon mass to m_u/rs and rescales the electron table to match
   REAL(8) :: avn = avn0
-  REAL(8), PARAMETER  :: h_cgs     = 6.62607535359d-27 ! Planck's constant [g cm^2 s^{-1}]
-  REAL(8), PARAMETER  :: cvel      = 2.99792d+10   ! velocity of light [cm s^{-1}]
-  REAL(8), PARAMETER  :: ergmev    = 1.602177d-6   ! ergs per MeV
-  REAL(8), PARAMETER  :: kmev      = 8.61733d-11   ! Boltzmann's constant [MeV K^{-1}]
-  REAL(8), PARAMETER  :: sigma_sb  = 5.670374419d-5 ! Stefan Bolzmann constant in csg [erg cm^{−2} s^{−1} K^{−4}]
-  REAL(8), PARAMETER  :: kerg      = 1.380648792741d-16
-  REAL(8), PARAMETER  :: qe        = 4.8032042712d-10 ! electron charge [statcoulomb]
+  REAL(8), PARAMETER  :: h_cgs     = 2.0d0*pi*hbarc/cvel ! Planck's constant [g cm^2 s^{-1}]
+  REAL(8), PARAMETER  :: kmev      = kerg/ergmev   ! Boltzmann's constant [MeV K^{-1}]
 
   INTEGER, PARAMETER :: max_newton = 100
   INTEGER, PARAMETER :: eos_input_rt = 1  ! rho, T are inputs
@@ -42,7 +48,7 @@ MODULE wlHelmholtzEOS
   INTEGER, PARAMETER :: ipres = 6
 
   ! Physical constants
-  REAL(8), PARAMETER :: asol    = 4.0d0 * sigma_sb / cvel
+  REAL(8), PARAMETER :: asol    = pi*pi*kerg**4/(15.0d0*hbarc**3)
 
   ! Some other useful combinations of the constants
   REAL(8), PARAMETER :: sioncon = (2.0d0 * pi * rmu * kerg)/(h_cgs*h_cgs)
@@ -63,7 +69,7 @@ MODULE wlHelmholtzEOS
   REAL(8), PARAMETER :: b2    =  1.9885d0
   REAL(8), PARAMETER :: c2    =  0.288675d0
   REAL(8), PARAMETER :: onethird = 1.0d0/3.0d0
-  REAL(8), PARAMETER :: esqu = qe * qe
+  REAL(8), PARAMETER :: esqu = alpha_fs*hbarc   ! e^2 [erg cm]
   
   INTEGER, PARAMETER, PUBLIC :: iDensMax=541, iTempMax=201 
   
@@ -165,6 +171,10 @@ MODULE wlHelmholtzEOS
     ! energy offset
     REAL(8) :: e_offset = 0.0d0 
 
+    ! charged ions per baryon for the Coulomb correction (free neutrons do
+    ! not count). Negative: all ions are charged, 1/abar
+    REAL(8) :: ychg = -1.0d0
+
   END TYPE HelmholtzStateType
 
   PUBLIC :: FullHelmEOS, HelmEOS
@@ -194,7 +204,7 @@ CONTAINS
   SUBROUTINE ReadHelmTable(table_file, rs)
 
     CHARACTER(LEN=*), INTENT(IN) :: table_file
-    REAL(8), INTENT(IN), OPTIONAL :: rs   ! amu / baryon mass of rho, default 1
+    REAL(8), INTENT(IN), OPTIONAL :: rs   ! m_u / baryon mass of rho, default 1
 
     INTEGER :: imax, jmax, i, j, lun, ios
     REAL(8) :: tlo, thi, tstp, dlo, dhi, dstp, tsav, dsav
@@ -424,7 +434,7 @@ CONTAINS
     pcoul,dpcouldd,dpcouldt,dpcoulda,dpcouldz, &
     scoul,dscouldd,dscouldt,dscoulda,dscouldz
         
-    REAL(8) :: p_temp, e_temp
+    REAL(8) :: fchg, zchg
     
     ! extra variables I added that were previously allocated
     REAL(8) :: smallt, smalld, hight, highd
@@ -908,10 +918,16 @@ CONTAINS
       !..from yakovlev & shalybkov 1989
       !..lami is the average ion seperation
       !..plasg is the plasma coupling PARAMETER
+      !..charged species only (AthenaK form): fchg is the charged fraction
+      !..of the ions, the ion density is fchg*xni and the mean charge zbar/fchg
+      fchg     = 1.0d0
+      IF (HelmholtzState % ychg .ge. 0.0d0) fchg = HelmholtzState % ychg * abar
+      IF (fchg*zbar .gt. 0.0d0) THEN
+      zchg     = zbar/fchg
       z        = forth * pi
-      s        = z * xni
-      dsdd     = z * dxnidd
-      dsda     = z * dxnida
+      s        = z * xni * fchg
+      dsdd     = z * dxnidd * fchg
+      dsda     = z * dxnida * fchg
       
       lami     = 1.0d0/s**onethird
       inv_lami = 1.0d0/lami
@@ -919,23 +935,23 @@ CONTAINS
       lamidd   = z * dsdd/s
       lamida   = z * dsda/s
       
-      plasg    = zbar*zbar*esqu*ktinv*inv_lami
+      plasg    = zchg*zchg*esqu*ktinv*inv_lami
       z        = -plasg * inv_lami
       plasgdd  = z * lamidd
       plasgda  = z * lamida
       plasgdt  = -plasg*ktinv * kerg
-      plasgdz  = 2.0d0 * plasg/zbar
+      plasgdz  = 2.0d0 * plasg/zchg
       
       !...yakovlev & shalybkov 1989 equations 82, 85, 86, 87
       IF (plasg .ge. 1.0D0) THEN
         x        = plasg**(0.25d0)
-        y        = avn * ytot1 * kerg
+        y        = avn * ytot1 * fchg * kerg
         ecoul    = y * temp * (a1*plasg + b1*x + c1/x + d1)
         pcoul    = onethird * den * ecoul
         scoul    = -y * (3.0d0*b1*x - 5.0d0*c1/x &
         + d1 * (LOG(plasg) - 1.0d0) - e1)
         
-        y        = avn*ytot1*kt*(a1 + 0.25d0/plasg*(b1*x - c1/x))
+        y        = avn*ytot1*fchg*kt*(a1 + 0.25d0/plasg*(b1*x - c1/x))
         decouldd = y * plasgdd
         decouldt = y * plasgdt + ecoul/temp
         decoulda = y * plasgda - ecoul/abar
@@ -947,7 +963,7 @@ CONTAINS
         dpcoulda = y * decoulda
         dpcouldz = y * decouldz
         
-        y        = -avn*kerg/(abar*plasg)* &
+        y        = -avn*fchg*kerg/(abar*plasg)* &
         (0.75d0*b1*x+1.25d0*c1/x+d1)
         dscouldd = y * plasgdd
         dscouldt = y * plasgdt
@@ -959,13 +975,13 @@ CONTAINS
         x        = plasg*SQRT(plasg)
         y        = plasg**b2
         z        = c2 * x - onethird * a2 * y
-        pcoul    = -pion * z
+        pcoul    = -pion * fchg * z
         ecoul    = 3.0d0 * pcoul/den
-        scoul    = -avn/abar*kerg*(c2*x -a2*(b2-1.0d0)/b2*y)
+        scoul    = -avn*fchg/abar*kerg*(c2*x -a2*(b2-1.0d0)/b2*y)
         
         s        = 1.5d0*c2*x/plasg - onethird*a2*b2*y/plasg
-        dpcouldd = -dpiondd*z - pion*s*plasgdd
-        dpcouldt = -dpiondt*z - pion*s*plasgdt
+        dpcouldd = fchg*(-dpiondd*z - pion*s*plasgdd)
+        dpcouldt = fchg*(-dpiondt*z - pion*s*plasgdt)
         
         s        = 3.0d0/den
         decouldd = s * dpcouldd - ecoul/den
@@ -973,37 +989,37 @@ CONTAINS
         decoulda = s * dpcoulda
         decouldz = s * dpcouldz
         
-        s        = -avn*kerg/(abar*plasg)* &
+        s        = -avn*fchg*kerg/(abar*plasg)* &
         (1.5d0*c2*x-a2*(b2-1.0d0)*y)
         dscouldd = s * plasgdd
         dscouldt = s * plasgdt
         dscoulda = s * plasgda - scoul/abar
         dscouldz = s * plasgdz
-      
-        p_temp = prad + pion + pele + pcoul
-        e_temp = erad + eion + eele + ecoul
-        
-        ! Disable Coulomb corrections IF they cause
-        ! the energy or pressure to go negative.        
-        IF (p_temp .le. 0.0d0 .or. e_temp .le. 0.0d0) THEN
-          
-          pcoul    = 0.0d0
-          dpcouldd = 0.0d0
-          dpcouldt = 0.0d0
-          dpcoulda = 0.0d0
-          dpcouldz = 0.0d0
-          ecoul    = 0.0d0
-          decouldd = 0.0d0
-          decouldt = 0.0d0
-          decoulda = 0.0d0
-          decouldz = 0.0d0
-          scoul    = 0.0d0
-          dscouldd = 0.0d0
-          dscouldt = 0.0d0
-          dscoulda = 0.0d0
-          dscouldz = 0.0d0
-          
-        END IF
+
+      END IF
+
+      !..AthenaK form of the guard, in both coupling branches: no Coulomb
+      !..terms at all if they make the pressure negative, none in the energy
+      !..if they make the thermal energy (ener has no mass-excess offset) negative
+      IF (prad + pion + pele + pcoul .le. 0.0d0) THEN
+
+        pcoul    = 0.0d0
+        dpcouldd = 0.0d0
+        dpcouldt = 0.0d0
+        ecoul    = 0.0d0
+        decouldd = 0.0d0
+        decouldt = 0.0d0
+        scoul    = 0.0d0
+        dscouldd = 0.0d0
+        dscouldt = 0.0d0
+
+      ELSE IF (erad + eion + eele + ecoul .le. 0.0d0) THEN
+
+        ecoul    = 0.0d0
+        decouldd = 0.0d0
+        decouldt = 0.0d0
+
+      END IF
       END IF
       
       !..sum all the components
