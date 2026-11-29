@@ -32,7 +32,13 @@ write(*,*) "Running in serial mode, you sure you don't want OMP?"
 
   write(*,*) "Begin time integration loop:"
   IntegrationLoop: do
-     call SetTimeStep
+     ! a restart file is written after SetTimeStep and holds its results; calling
+     ! it again would redo the EOS temperature solve and change dt at round-off
+     if (restart_skip_timestep) then
+        restart_skip_timestep = .false.
+     else
+        call SetTimeStep
+     endif
      call handle_output
 
     ! Integrate
