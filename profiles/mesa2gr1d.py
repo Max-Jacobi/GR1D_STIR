@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MESA profile (approx21) -> GR1D .short profile + <out>_compo (aprox13).
 
-usage: python3 mesa2gr1d.py <mesa_profile> <out> [--rmax-factor N] [--match-pressure <helm_check exe>]
+usage: python3 mesa2gr1d.py <mesa_profile> <out> [--net30] [--rmax-factor N] [--match-pressure <helm_check exe>]
 
 The star is cut where the mass outside drops below 1e-3 Msun and padded with a
 cold, constant-density He4 ambient medium out to 1.1 N R_cut, so that a grid
@@ -22,6 +22,15 @@ TAMB = 2e5    # K, cold ambient, the surface just expands into it. Above 1e-5 Me
 NET = "he4 c12 o16 ne20 mg24 si28 s32 ar36 ca40 ti44 cr48 fe52 ni56".split()  # pynet aprox13 order
 FOLD = dict(neut="he4", h1="he4", prot="he4", he3="he4", n14="o16",
             fe54="fe52", cr56="ni56", fe56="ni56")
+if "--net30" in sys.argv:   # pynucnet_net30 order. Every approx21 species but he3 and cr56 is in the network
+    sys.argv.remove("--net30")
+    NET = ("n p he4 c12 n13 n14 o16 f18 ne20 ne21 na22 na23 mg24 al27 si28 p31 s32 ar36 ca40 ti44 cr48 mn51 "
+           "fe52 fe54 fe56 co55 co56 co57 ni56 ni58").split()
+    # ponytail: he3 and cr56 do not conserve Ye (and cr56 not the binding energy). Both are < 1e-24 Msun in the
+    # PISN profiles. A model with an iron core needs a Ye-conserving split here.
+    FOLD = dict(neut="n", h1="p", prot="p", he3="he4", cr56="fe56")
+ZA = dict(n=0, p=1, fe54=26/54, fe56=26/56, co55=27/55, co56=27/56, co57=27/57, ni58=28/58, n13=7/13,
+          f18=.5, ne21=10/21, na22=.5, na23=11/23, al27=13/27, p31=15/31, mn51=25/51)   # Z/A where not 1/2
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 nfac = float(sys.argv[sys.argv.index("--rmax-factor") + 1]) if "--rmax-factor" in sys.argv else 20.0
@@ -45,14 +54,15 @@ rho, T, ye = 10 ** d["logRho"], 10 ** d["logT"], d["ye"]
 
 X = np.zeros((len(d), len(NET)))
 for j, s in enumerate(NET):
-    X[:, j] = d[s]
+    if s in d.dtype.names:   # network species MESA does not have start at 0
+        X[:, j] = d[s]
 for s, t in FOLD.items():
     X[:, NET.index(t)] += d[s]
     print(f"folded {s:5s} -> {t:5s} {(d[s] * dm).sum() / MSUN:10.3e} Msun")
 print(f"total folded mass      {sum((d[s] * dm).sum() for s in FOLD) / MSUN:10.3e} Msun")
 print(f"max |sum X - 1| before renormalisation {abs(X.sum(1) - 1).max():.1e}")
 X /= X.sum(1)[:, None]
-print(f"max |Ye(aprox13)=0.5 - Ye(MESA)| = {abs(0.5 - ye).max():.2e}  (MESA ye is written to the profile)")
+print(f"max |Ye(network composition) - Ye(MESA)| = {abs(X @ [ZA.get(s, 0.5) for s in NET] - ye).max():.2e}  (MESA ye is written to the profile)")
 
 # --match-pressure <exe>: MESA's EOS and GR1D's Helmholtz differ by up to 1.5e-3 in P at the same (rho, T).
 # A star at <Gamma1> = 4/3 amplifies that, so optionally shift T until Helmholtz returns MESA's pressure.
@@ -86,7 +96,7 @@ m_amb = mcut + 4 * np.pi / 3 * rho_amb * (r_amb**3 - rcut**3)
 print(f"ambient: rho = {rho_amb:.3e} g/cc, T = {TAMB:.1e} K, He4, out to {rpad:.4e} cm")
 print(f"         -> use grid_rmax = {nfac * rcut:.4e}, atmo_rho_abs_min <= {0.1 * rho_amb:.1e}")
 
-he = np.eye(len(NET))[0]
+he = np.eye(len(NET))[NET.index("he4")]
 cols = np.c_[np.r_[m_out[:n] - 0.5 * dm[:n], m_amb], np.r_[r[:n], r_amb], np.r_[T[:n], TAMB, TAMB],
              np.r_[rho[:n], rho_amb, rho_amb], np.r_[v[:n], 0, 0], np.r_[ye[:n], 0.5, 0.5]]
 X = np.vstack([X[:n], he, he])
@@ -115,4 +125,4 @@ print(f"       ambient mass on the profile = {(mint[-1] - m_star) / MSUN:.3e} Ms
       f" ({(np.interp(nfac * rcut, rr, mint) - m_star) / MSUN:.3e} inside grid_rmax)")
 print(f"       centre: T = {p[0, 3]:.4e} K, rho = {p[0, 4]:.4e} g/cc, Ye = {p[0, 6]:.6f}")
 assert abs(err) < 2e-3, "mass check failed"
-assert np.all(np.diff(p[:, 2]) > 0) and abs(c[:, 1:].sum(1) - 1).max() < 1e-8 and c.shape == (nz, 14)
+assert np.all(np.diff(p[:, 2]) > 0) and abs(c[:, 1:].sum(1) - 1).max() < 1e-8 and c.shape == (nz, len(NET) + 1)
