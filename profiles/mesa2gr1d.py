@@ -40,7 +40,10 @@ if "--match-pressure" in sys.argv:
     args.remove(sys.argv[sys.argv.index("--match-pressure") + 1])
 src, out = args
 
-mstar = float(np.genfromtxt(src, skip_header=1, max_rows=1, names=True)["star_mass"])
+hdr = np.genfromtxt(src, skip_header=1, max_rows=1, names=True, dtype=None, encoding=None)
+mstar = float(hdr["star_mass"])
+if "msun" in hdr.dtype.names:  # newer MESA writes its units, older profiles use the defaults above
+    MSUN, RSUN = float(hdr["msun"]), float(hdr["rsun"])
 d = np.genfromtxt(src, skip_header=5, names=True)[::-1]  # centre first
 
 # MESA: mass, logR, velocity at the outer cell face, T, rho, X cell averages
