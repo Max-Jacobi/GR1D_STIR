@@ -1207,16 +1207,15 @@ end subroutine con2prim_grmhd_zone
 ! The zone's thermodynamic state at its final (rho, eps, ye[, Yion]): what the
 ! eos_full sweeps after con2prim compute (Step and M1_conservativeupdate skip
 ! them after con2prim_grmhd).  On an EOS error the precision of the temperature
-! inversion is reduced, then, as in Step, a little energy is added (< 0.01 of
-! eps; not with leakage or neutrinos).  Stops if neither helps.  Touches zone i only.
+! inversion is reduced; stops if that does not help.  Touches zone i only.
 subroutine con2prim_final_eos(i)
 
   use GR1D_module
   implicit none
 
   integer, intent(in) :: i
-  integer :: ke, itc
-  real*8  :: prec, eps0
+  integer :: ke
+  real*8  :: prec
 
   call ApplyEOS_limits_zone(i)
   call full(eos_rf_prec)
@@ -1232,20 +1231,6 @@ subroutine con2prim_final_eos(i)
   if (ke.eq.0) then
      write(6,*) "  recovered with inversion precision", prec
      return
-  endif
-
-  if (.not.fake_neutrinos .and. .not.do_leak_ros) then
-     eps0 = eps(i)
-     itc = 0
-     do while (ke.ne.0 .and. itc.lt.10)
-        itc = itc + 1
-        eps(i) = eps(i) + 1.0d-4*abs(eps0)
-        call full(eos_rf_prec)
-     enddo
-     if (ke.eq.0) then
-        write(6,*) "  recovered by raising eps, relative change", (eps(i)-eps0)/abs(eps0)
-        return
-     endif
   endif
 
   stop "con2prim_grmhd: Problem with EOS (final state)"

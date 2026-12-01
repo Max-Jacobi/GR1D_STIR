@@ -19,10 +19,9 @@ subroutine Step(dts)
 
   real*8 beta_rk,alpha_rk,cooling_rk_1,cooling_rk_2
 
-  integer rkindex,i,m,gi,itc,j,k
+  integer rkindex,i,m,gi,j,k
   integer(kind=4) :: eosflag,keyerr,keytemp
   real*8 eosdummy(15)
-  real*8 epsin0
   
   logical nan,inf,burn_converged,nse_regime
 #ifdef HAVE_BURN
@@ -334,7 +333,7 @@ subroutine Step(dts)
      ! threaded). Not needed after the Kastaun con2prim, which already left
      ! the zones at their final EOS state.
      if (.not.c2p_state_complete) then
-     !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,itc,epsin0,eosdummy)
+     !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,eosdummy)
      do i=ghosts1+1,n1-ghosts1
         keyerr = 0
         keytemp = 0
@@ -360,30 +359,7 @@ subroutine Step(dts)
            write(6,"(i4,1P10E15.6)") i,x1(i),rho(i)/rho_gf,temp(i),eps(i)/eps_gf,ye(i)
            write(6,*) "keyerr: ",keyerr
            call flush(6)
-           if(.not.fake_neutrinos.and..not.do_leak_ros) then
-              ! let's pump in a tiny bit of energy < 0.01*epsin_orig
-              itc = 0
-              epsin0 = eps(i)
-              do while(keyerr.ne.0.and.itc.lt.10) 
-                 itc = itc + 1
-                 eps(i) = eps(i) + epsin0 * 1.0001d0
-                 call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), & 
-                      entropy(i), &
-                      cs2(i), & 
-                      eosdummy(2),&
-                      eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
-                      eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
-                      eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
-                      keytemp,keyerr,eoskey,eos_rf_prec)
-              enddo
-              write(6,*) itc,keyerr
-              write(6,*) "############################################"
-              if(keyerr.ne.0) then
-                 stop "problem in reconstruct: Step, could not be fixed."
-              endif
-           else
-              stop "problem in reconstruct: Step"
-           endif
+           stop "EOS problem in Step"
         endif
      enddo
      !$omp end parallel do

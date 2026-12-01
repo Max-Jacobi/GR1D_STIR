@@ -490,7 +490,6 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir,iu
   integer, intent(in) :: iupper   ! last interface to do (n1-ghosts1+1 for all)
   real*8 eosdummy(20)
   real*8 rhoin(n1),tempin(n1),yein(n1),epsin(n1),pressin(n1),cs2in(n1)
-  real*8 epsin0
   real*8 rfeps
 #ifdef HAVE_BURN
   real*8 Ysave(nspec)
@@ -504,10 +503,10 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir,iu
   ! atomic).
 #ifdef HAVE_BURN
   !$omp parallel do schedule(dynamic,8) &
-  !$omp private(keytemp,keyerr,itc,j,eosdummy,epsin0,rfeps,warnline,Ysave)
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,rfeps,warnline,Ysave)
 #else
   !$omp parallel do schedule(dynamic,8) &
-  !$omp private(keytemp,keyerr,itc,j,eosdummy,epsin0,rfeps,warnline)
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,rfeps,warnline)
 #endif
   do i=ghosts1,iupper
 
@@ -571,30 +570,7 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir,iu
           j=i
           write(6,"(i4,1P10E15.6)") j,rhoin(j)/rho_gf,tempin(j),epsin(j)/eps_gf,yein(j)
           call flush(6)
-          if(.not.fake_neutrinos.and..not.do_leak_ros) then
-          ! let's pump in a tiny bit of energy < 0.01*epsin_orig
-             itc = 0
-             epsin0 = epsin(j)
-             do while(keyerr.ne.0.and.itc.lt.25) 
-                itc = itc + 1
-                epsin(j) = epsin(j) + epsin0 * 1.0001d0
-                
-                ! No need to limit eos variables here
-                call eos_full(i,rhoin(i),tempin(i),yein(i),epsin(i),pressin(i),eosdummy(20), & 
-                     eosdummy(19), &
-                     cs2in(i), & 
-                     eosdummy(2),&
-                     eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
-                     eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
-                     eosdummy(11),eosdummy(12),eosdummy(13),eosdummy(14), &
-                     keytemp,keyerr,eoskey,eos_rf_prec)
-             enddo
-             write(6,*) itc,keyerr
-             write(6,*) "############################################"
-             if(keyerr.ne.0) then
-                stop "problem in reconstruct: eos, could not be fixed."
-             endif
-          else if(GR.and.temp(i).gt.93.0d0.and.minval(alp(ghosts1+1:n1)).lt.0.45d0) then
+          if(GR.and.temp(i).gt.93.0d0.and.minval(alp(ghosts1+1:n1)).lt.0.45d0) then
              !try fixing the temp and finding the corresponding eps
              keytemp = 1
              keyerr = 0
