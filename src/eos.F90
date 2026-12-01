@@ -726,6 +726,9 @@ module eos_blend_module
   ! rate limit for the inverted-seam warning (see warn_inverted_window)
   integer, parameter :: max_inverted_warn = 20
   integer :: n_inverted_warn = 0
+  ! eos_blend_mode = 2: ideal-mixture and spin terms missing in the Helmholtz ion
+  ! entropy (it knows abar only) [k_B per baryon], so both halves share one zero
+  real*8 :: ds_ion = 0.0d0
 end module eos_blend_module
 
 ! ===========================================================================
@@ -779,10 +782,11 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
      xdpderho,xdpdrhoe,xmunu,keytemp,keyerr,rfeps)
 
   use GR1D_module, only: Yion, T_eos_high, T_eos_low, temp_mev_to_kelvin, &
-       eos_switch, rho_eos_low, rho_eos_high
-  use composition, only: nspec, zion
+       eos_switch, rho_eos_low, rho_eos_high, eos_blend_mode
+  use composition, only: nspec, zion, aion
+  use nse, only: gspin
   use eosmodule, only: eos_rhomin, eos_tempmin, eos_tempmax
-  use eos_blend_module, only: REG_COLD, REG_BLEND, REG_HOT
+  use eos_blend_module, only: REG_COLD, REG_BLEND, REG_HOT, ds_ion
   implicit none
 
   integer, intent(in)    :: i, keytemp
@@ -810,6 +814,9 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   zbar = abar * sum(zion * Y)
   ychg = sum(Y, mask=zion.gt.0.0d0)   ! Coulomb: charged species only
   call get_energy_offset(Y, e_offset)
+  ds_ion = 0.0d0
+  if (eos_blend_mode .eq. 2) ds_ion = sum(Y*(log(gspin) + 1.5d0*log(aion/abar) &
+       - log(max(Y*abar, 1.0d-300))), mask=Y.gt.1.0d-30)
 
   ! GR1D carries temperature in MeV (nuc_eos convention); the thresholds
   ! T_eos_high/T_eos_low and the Helmholtz table are in Kelvin.
@@ -879,6 +886,7 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
         xtemp = tk_h / temp_mev_to_kelvin
      end if
      xdedt = dedt_h * temp_mev_to_kelvin    ! cv is per Kelvin -> per MeV
+     xent = xent + ds_ion
 
   case (REG_HOT)                        ! identical to a HAVE_BURN=0 build
 
@@ -1233,7 +1241,9 @@ end subroutine blend_diagnostics
 subroutine blend_state(xrho,t_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
      e,p,ent,cs2,dedt,dpderho,dpdrhoe,dfdt,keyerr)
 
-  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, eos_switch
+  use GR1D_module, only: T_eos_high, T_eos_low, temp_mev_to_kelvin, eos_switch, &
+       eos_blend_mode, rho_eos_low, rho_eos_high, mev_to_erg, amu_cgs
+  use eos_blend_module, only: ds_ion
   implicit none
 
   real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, ychg, e_offset, rfeps
@@ -1241,6 +1251,7 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
   integer, intent(out) :: keyerr
 
   real*8 :: w, tk, t_lo_mev, t_hi_mev
+  real*8 :: xw, lw, wl, wll, sfac, df, dp, pT_n, pT_h, er_n, er_h, pr_n, pr_h, pT, pr, er
   real*8 :: t_n, e_n, p_n, ent_n, cs2_n, dedt_n, dpde_n, dpdr_n, munu_n
   real*8 :: tk_h, e_h, p_h, ent_h, cs2_h, dedt_h, dpde_h, dpdr_h
 
@@ -1259,6 +1270,7 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
      call eval_helm(xrho,tk_h,abar,zbar,ychg,e_offset,e_h, &
           1,p_h,ent_h,cs2_h,dedt_h,dpde_h,dpdr_h)
      dedt_h = dedt_h * temp_mev_to_kelvin   ! cv per Kelvin -> per MeV
+     ent_h  = ent_h + ds_ion
   end if
 
   if (w .le. 0.0d0) then
@@ -1293,6 +1305,31 @@ subroutine blend_state(xrho,t_mev,xye,abar,zbar,ychg,e_offset,rfeps, &
      t_hi_mev = T_eos_high / temp_mev_to_kelvin
      dfdt    = dedt + (e_n - e_h)/(t_hi_mev - t_lo_mev)
      if (eos_switch .eq. 'rho') dfdt = dedt   ! weight does not depend on T
+     if (eos_switch .eq. 'rho' .and. eos_blend_mode .eq. 2) then
+        ! f = w f_n + (1-w) f_h with w(rho) and f = e - T s. e and s are then the
+        ! blends above, and P = rho^2 df/drho gets the term rho (dw/dlnrho)(f_n - f_h).
+        ! The derivatives follow from p(rho,T), with de/drho|T = (p - T dp/dT)/rho^2.
+        lw   = log(rho_eos_high/rho_eos_low)
+        xw   = log(xrho/rho_eos_low)/lw
+        wl   = 30.0d0*xw**2*(1.0d0-xw)**2/lw                           ! dw/dlnrho
+        wll  = 60.0d0*xw*(1.0d0-xw)*(1.0d0-2.0d0*xw)/lw**2             ! d2w/dlnrho2
+        sfac = mev_to_erg/amu_cgs                    ! k_B per baryon times MeV -> erg/g
+        df   = (e_n - e_h) - t_mev*sfac*(ent_n - ent_h)
+        dp   = p_n - p_h
+        pT_n = dpde_n*dedt_n
+        pT_h = dpde_h*dedt_h
+        er_n = (p_n - t_mev*pT_n)/xrho**2
+        er_h = (p_h - t_mev*pT_h)/xrho**2
+        pr_n = dpdr_n + dpde_n*er_n
+        pr_h = dpdr_h + dpde_h*er_h
+        p    = p + xrho*wl*df
+        pT   = w*pT_n + (1.0d0-w)*pT_h - xrho*wl*sfac*(ent_n - ent_h)
+        pr   = w*pr_n + (1.0d0-w)*pr_h + 2.0d0*wl*dp/xrho + (wl + wll)*df
+        er   = (p - t_mev*pT)/xrho**2
+        dpderho = pT/dedt
+        dpdrhoe = pr - dpderho*er
+        cs2  = dpdrhoe + dpderho*p/xrho**2
+     end if
   end if
 
 end subroutine blend_state
@@ -1359,7 +1396,7 @@ end subroutine eval_helm
 ! ---------------------------------------------------------------------------
 subroutine blend_weight(tk, xrho, w)
 
-  use GR1D_module, only: T_eos_high, T_eos_low, eos_switch, rho_eos_low, rho_eos_high
+  use GR1D_module, only: T_eos_high, T_eos_low, eos_switch, rho_eos_low, rho_eos_high, eos_blend_mode
   use eosmodule, only: eos_rhomin
   implicit none
 
@@ -1374,6 +1411,7 @@ subroutine blend_weight(tk, xrho, w)
   else if (eos_switch .eq. 'rho') then
      ! linear in log(rho), independent of T
      w = max(0.0d0, min(1.0d0, log(xrho/rho_eos_low)/log(rho_eos_high/rho_eos_low)))
+     if (eos_blend_mode .ge. 1) w = w**3*(10.0d0 - 15.0d0*w + 6.0d0*w**2)   ! quintic smoothstep
   else if (tk .ge. T_eos_high) then
      w = 1.0d0
   else if (tk .le. T_eos_low) then

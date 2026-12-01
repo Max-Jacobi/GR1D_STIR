@@ -6,6 +6,7 @@ subroutine M1_updateeas
   use GR1D_module
   use nulibtable
   implicit none
+  real*8 :: w_table
 
   real*8 :: xrho,xtemp,xye,xeta
   integer :: k,i,j
@@ -149,6 +150,14 @@ subroutine M1_updateeas
         else
            eas(k,:,:,:) = tempspectrum(:,:,:)
         endif
+
+#ifdef HAVE_BURN
+        ! One owner of ye per zone: emission, absorption and scattering act only on
+        ! the table share of the matter. NuLib assumes the table's NSE composition,
+        ! network zones lose energy through the network and sneut5 instead.
+        call blend_weight(temp(k)*temp_mev_to_kelvin, rho(k)/rho_gf, w_table)
+        eas(k,:,:,:) = w_table*eas(k,:,:,:)
+#endif
 
         !get electron chemical potential if scattering/epannihil is turned on
         if (include_Ielectron_exp.or.include_Ielectron_imp.or.include_epannihil_kernels) then

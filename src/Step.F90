@@ -28,7 +28,8 @@ subroutine Step(dts)
   logical nan,inf,burn_converged
 #ifdef HAVE_BURN
   real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar
-  integer nse_ierr, nsub
+  integer nse_ierr, nsub, it_nse
+  real*8 tn_a, tn_b, g_a, g_b, tn_new, g_new, tn_e
 #endif
 
   !M1 stuff
@@ -455,6 +456,60 @@ subroutine Step(dts)
           write(*,*) rho(i) / rho_gf, T_kelvin, ye(i)
           stop "Aborting!"
         endif
+     else if (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. T_kelvin .ge. nse_T_min) then
+        ! NSE composition at the hydro ye instead of the network. eps is fixed, so T
+        ! is the root of g(T) = e(T, Y_nse(T)) - eps, which rises with T. Bracket
+        ! from the current T, then regula falsi (Illinois).
+        if (atmo(i) .ne. 0) cycle
+        tn_a = temp(i); g_a = 0.0d0; tn_b = tn_a; g_b = 0.0d0
+        do it_nse = 1, 300
+           if (it_nse .eq. 1) then
+              tn_new = tn_a
+           else if (g_a*g_b .ge. 0.0d0) then                 ! not bracketed yet: step on
+              tn_new = tn_a*merge(1.0d0/1.05d0, 1.05d0, g_a .gt. 0.0d0)
+           else
+              tn_new = (tn_a*g_b - tn_b*g_a)/(g_b - g_a)
+           endif
+           call nse_solve(rho(i)/rho_gf, tn_new*temp_mev_to_kelvin, ye(i), Yion(:,i), nse_ierr)
+           if (nse_ierr .ne. 0) then
+              write(*,*) "nse_solve not converged at zone", i, rho(i)/rho_gf, tn_new, ye(i)
+              stop "Aborting!"
+           endif
+           keyerr = 0
+           keytemp = 1
+           temp(i) = tn_new
+           call eos_full(i,rho(i),temp(i),ye(i),tn_e,press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+           if (keyerr .ne. 0) stop "EOS problem in the NSE composition update"
+           g_new = tn_e - eps(i)
+           if (it_nse .eq. 1 .or. g_a*g_b .ge. 0.0d0) then
+              tn_b = tn_a; g_b = g_a; tn_a = tn_new; g_a = g_new
+              if (it_nse .eq. 1) g_b = g_a
+           else if (g_new*g_a .lt. 0.0d0) then
+              tn_b = tn_a; g_b = g_a; tn_a = tn_new; g_a = g_new
+           else
+              tn_a = tn_new; g_a = g_new; g_b = 0.5d0*g_b
+           endif
+           if (g_a .eq. 0.0d0 .or. (g_a*g_b .lt. 0.0d0 .and. abs(tn_a - tn_b) .lt. 1.0d-10*tn_a)) exit
+        enddo
+        if (it_nse .gt. 300) then
+           write(*,*) "NSE temperature not converged at zone", i, rho(i)/rho_gf, tn_a, tn_b, g_a, g_b
+           stop "Aborting!"
+        endif
+        ! Yion and temp(i) are the last evaluation at tn_a. Outputs at the given eps
+        keyerr = 0
+        keytemp = 0
+        call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+        if (keyerr .ne. 0) stop "EOS problem after the NSE composition update"
      else
         ! network regime: evolve the composition.  The burn does NOT touch
         ! eps: eps already contains the composition's mass-excess energy (the

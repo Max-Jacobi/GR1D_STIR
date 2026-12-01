@@ -420,6 +420,14 @@ module GR1D_module
   character*8 :: eos_switch = "T"
   real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
   real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
+  ! eos_switch = "rho" only. nse_T_min > 0: above this temperature [K] and below
+  !   rho_eos_high the species are set to NSE at the hydro ye (no network), so
+  !   the Helmholtz half follows dissociation and the transport ye.
+  ! eos_blend_mode: 0 weight linear in log(rho), every quantity blended.
+  !   1 same with a quintic smoothstep weight. 2 smoothstep blend of the free
+  !   energy, pressure and derivatives consistent with it.
+  real*8 :: nse_T_min = 0.0d0
+  integer :: eos_blend_mode = 0
   ! burn operator split (Step.F90): network only above burn_T_min, optional
   ! thermal neutrino losses (sneut5), time step limit burn_dt_frac (<=0: off)
   real*8 :: burn_T_min = 1.0d8    ! K

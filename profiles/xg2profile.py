@@ -20,7 +20,7 @@ i = int(np.argmax(rhoc > float(sel[5:]))) if sel.startswith("rhoc=") else int(ab
 h = lambda k: x["hydro/" + k][G:-G, i]
 v = h("v") if "v" in x["hydro"] else h("v1")
 A = b["burn_A"][...]
-X = (b["fields/Yion"][G:-G, :, i] * A[None, :])[:, A > 1]   # the profile reader takes the network species, no free nucleons
+X = (b["fields/Yion"][G:-G, :, i] * A[None, :])[:, (A > 1) | (len(A) != 15)]   # aprox13 + inert n,p: the reader takes the 13 network species only
 X /= X.sum(1)[:, None]
 cols = np.c_[h("mass_bary"), x["radius"][G:-G], h("temperature") * MEV_K, h("rho"), v, h("ye")]
 with open(out, "w") as f:

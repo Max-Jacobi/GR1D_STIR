@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MESA profile (approx21) -> GR1D .short profile + <out>_compo (aprox13).
 
-usage: python3 mesa2gr1d.py <mesa_profile> <out> [--net30] [--rmax-factor N] [--match-pressure <helm_check exe>]
+usage: python3 mesa2gr1d.py <mesa_profile> <out> [--net30|--net33] [--rmax-factor N] [--match-pressure <helm_check exe>]
 
 The star is cut where the mass outside drops below 1e-3 Msun and padded with a
 cold, constant-density He4 ambient medium out to 1.1 N R_cut, so that a grid
@@ -29,7 +29,12 @@ if "--net30" in sys.argv:   # pynucnet_net30 order. Every approx21 species but h
     # ponytail: he3 and cr56 do not conserve Ye (and cr56 not the binding energy). Both are < 1e-24 Msun in the
     # PISN profiles. A model with an iron core needs a Ye-conserving split here.
     FOLD = dict(neut="n", h1="p", prot="p", he3="he4", cr56="fe56")
-ZA = dict(n=0, p=1, fe54=26/54, fe56=26/56, co55=27/55, co56=27/56, co57=27/57, ni58=28/58, n13=7/13,
+if "--net33" in sys.argv:   # pynucnet_net33 order: net30 plus d, t, he3 (both start at 0, he3 is kept)
+    sys.argv.remove("--net33")
+    NET = ("n p d t he3 he4 c12 n13 n14 o16 f18 ne20 ne21 na22 na23 mg24 al27 si28 p31 s32 ar36 ca40 ti44 cr48 "
+           "mn51 fe52 fe54 fe56 co55 co56 co57 ni56 ni58").split()
+    FOLD = dict(neut="n", h1="p", prot="p", cr56="fe56")   # ponytail: cr56 as for net30
+ZA = dict(n=0, p=1, t=1/3, he3=2/3, fe54=26/54, fe56=26/56, co55=27/55, co56=27/56, co57=27/57, ni58=28/58, n13=7/13,
           f18=.5, ne21=10/21, na22=.5, na23=11/23, al27=13/27, p31=15/31, mn51=25/51)   # Z/A where not 1/2
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -72,7 +77,7 @@ print(f"max |Ye(network composition) - Ye(MESA)| = {abs(X @ [ZA.get(s, 0.5) for 
 # <exe> reads "rho T abar zbar" lines and prints P first on each line (winnet_tests/helm_check).
 if "--match-pressure" in sys.argv:
     import subprocess
-    A = np.array([float(s.lstrip("abcdefghijklmnopqrstuvwxyz")) for s in NET])
+    A = np.array([dict(n=1, p=1, d=2, t=3).get(s) or float(s.lstrip("abcdefghijklmnopqrstuvwxyz")) for s in NET])
     abar = 1 / (X / A).sum(1)
     def helm(T):
         o = subprocess.run([sys.argv[sys.argv.index("--match-pressure") + 1]], capture_output=True, text=True, check=True,
