@@ -960,7 +960,9 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,l
      call composite_state(xrho,t,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, &
           e,p,s,cs2,cv,dpde,dpdr,dedt_tot,keyerr)
      f = e - xenr
-     if (abs(f) .le. max(rfeps*abs(xenr), 8.0d0*spacing(abs(e)))) then
+     ! relative to the thermal energy: the composition offset (~1e17-1e18 erg/g) can
+     ! be far larger, and T only follows from what is left
+     if (abs(f) .le. max(rfeps*abs(xenr-e_offset), 8.0d0*spacing(abs(e)))) then
         xtemp = t
         st = (/ e, p, s, cs2, cv, dpde, dpdr, dedt_tot /)
         have_state = .true.
@@ -984,6 +986,14 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,l
 
      if (abs(dx) .le. 1.0d-12*t) then
         xtemp = t_new
+        ! the bracket collapsed without meeting the target.  At the lower end (eps
+        ! below the cold curve) T stays there and eps is kept.  Anywhere else there is
+        ! no root: report it unless the residual is small.
+        if (t_new .gt. lo_in*(1.0d0 + 1.0d-9) .and. &
+             abs(f) .gt. 1.0d-6*max(abs(xenr),abs(xenr-e_offset))) then
+           write(*,*) 'bracketed_temp: no root, zone ', i, ' rho, T, eps, residual', xrho, t_new, xenr, f
+           keyerr = 667
+        end if
         return
      end if
      t = t_new

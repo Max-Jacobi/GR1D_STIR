@@ -5,8 +5,6 @@ module timers
   real*8 :: timer_hydro   = 0.0d0
   real*8 :: timer_burn    = 0.0d0
   real*8 :: timer_nse     = 0.0d0
-  real*8 :: timer_eosf    = 0.0d0
-  real*8 :: timer_eoss    = 0.0d0
   real*8 :: timer_M1      = 0.0d0
   real*8 :: timer_fdhlle  = 0.0d0
   real*8 :: timer_rec     = 0.0d0
@@ -30,8 +28,6 @@ contains
     timer_hydro   = 0.0d0
     timer_burn    = 0.0d0
     timer_nse     = 0.0d0
-    timer_eosf    = 0.0d0
-    timer_eoss    = 0.0d0
     timer_M1      = 0.0d0
     timer_fdhlle  = 0.0d0
     timer_rec     = 0.0d0

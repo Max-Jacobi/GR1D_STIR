@@ -23,7 +23,7 @@ module hdf5_output_utils
   public :: hdf5_finalize
   public :: hdf5_write_metadata
   public :: hdf5_output_init
-  public :: hdf5_appending
+  public :: hdf5_appending, hdf5_trim_after
   public :: hdf5_open_xg_file
   public :: hdf5_close_xg_file
   public :: hdf5_open_dat_file
@@ -333,6 +333,7 @@ contains
     integer :: error
     integer(HID_T) :: file_id, dset_id, dspace_id, dcpl_id
     integer(HSIZE_T) :: dims(1)
+    logical :: there
 
     ! Open file
     call h5fopen_f(trim(file_path), H5F_ACC_RDWR_F, file_id, error)
@@ -353,6 +354,15 @@ contains
 
     ! Create dataset creation property list (no compression)
     call h5pcreate_f(H5P_DATASET_CREATE_F, dcpl_id, error)
+
+    ! a restart appends to the earlier files: write-once data are already there
+    call h5lexists_f(file_id, trim(varname), there, error)
+    if (there) then
+      call h5pclose_f(dcpl_id, error)
+      call h5sclose_f(dspace_id, error)
+      call h5fclose_f(file_id, error)
+      return
+    endif
 
     ! Create dataset directly at the root level using file_id
     call h5dcreate_f(file_id, trim(varname), H5T_NATIVE_DOUBLE, dspace_id, &
@@ -922,6 +932,93 @@ contains
     endif
 
   end subroutine hdf5_finalize
+
+  ! Restart: drop the rows the earlier run wrote after the restart time from every
+  ! appendable dataset of xg.h5, dat.h5 and burn.h5, so that time stays monotone.
+  ! Datasets started later than the time axis have fewer rows: the same number of
+  ! trailing rows is removed.
+  subroutine hdf5_trim_after(t)
+    real(kind=8), intent(in) :: t
+
+    call hdf5_initialize()
+    call trim_file(dat_file_path, "/scalars/time", t)
+    call trim_file(xg_file_path, "/time", t)
+#ifdef HAVE_BURN
+    call trim_file(burn_file_path, "/fields/time", t)
+#endif
+    call hdf5_finalize()
+
+  contains
+
+    subroutine trim_file(path, tname, t)
+      character(len=*), intent(in) :: path, tname
+      real(kind=8), intent(in) :: t
+      integer(HID_T) :: fid, did, sid
+      integer(HSIZE_T) :: d1(1), m1(1)
+      real(kind=8), allocatable :: times(:)
+      integer :: err, ndrop
+      logical :: there
+
+      call h5fopen_f(trim(path), H5F_ACC_RDWR_F, fid, err)
+      if (err /= 0) stop "hdf5_trim_after: cannot open an output file"
+      call h5lexists_f(fid, tname, there, err)
+      if (.not. there) then
+        write(*,*) "hdf5_trim_after: no ", tname, " in ", trim(path), ", not trimmed"
+        call h5fclose_f(fid, err)
+        return
+      endif
+      call h5dopen_f(fid, tname, did, err)
+      call h5dget_space_f(did, sid, err)
+      call h5sget_simple_extent_dims_f(sid, d1, m1, err)
+      call h5sclose_f(sid, err)
+      allocate(times(d1(1)))
+      call h5dread_f(did, H5T_NATIVE_DOUBLE, times, d1, err)
+      call h5dclose_f(did, err)
+      ndrop = count(times > t*(1.0d0 + 1.0d-12))
+      if (ndrop > 0) then
+        write(*,*) "HDF5 output: dropping", ndrop, " rows after the restart time from ", trim(path)
+        call trim_group(fid, "/", ndrop)
+      endif
+      call h5fclose_f(fid, err)
+    end subroutine trim_file
+
+    recursive subroutine trim_group(fid, gname, ndrop)
+      integer(HID_T), intent(in) :: fid
+      character(len=*), intent(in) :: gname
+      integer, intent(in) :: ndrop
+      character(len=256) :: oname, full
+      integer :: n, k, otype, err, rank
+      integer(HID_T) :: did, sid
+      integer(HSIZE_T) :: d(3), m(3)
+
+      call h5gn_members_f(fid, gname, n, err)
+      do k = 0, n-1
+        call h5gget_obj_info_idx_f(fid, gname, k, oname, otype, err)
+        if (gname == "/") then
+          full = "/"//trim(oname)
+        else
+          full = gname//"/"//trim(oname)
+        endif
+        if (otype == H5G_GROUP_F) then
+          call trim_group(fid, trim(full), ndrop)
+        else if (otype == H5G_DATASET_F .and. trim(oname) /= "accretion_radii") then  ! written once
+          call h5dopen_f(fid, trim(full), did, err)
+          call h5dget_space_f(did, sid, err)
+          call h5sget_simple_extent_ndims_f(sid, rank, err)
+          if (rank >= 1 .and. rank <= 3) then
+            call h5sget_simple_extent_dims_f(sid, d(1:rank), m(1:rank), err)
+            if (m(1) == H5S_UNLIMITED_F) then
+              d(1) = max(0_HSIZE_T, d(1) - ndrop)
+              call h5dset_extent_f(did, d(1:rank), err)
+            endif
+          endif
+          call h5sclose_f(sid, err)
+          call h5dclose_f(did, err)
+        endif
+      enddo
+    end subroutine trim_group
+
+  end subroutine hdf5_trim_after
 
   subroutine hdf5_output_init()
 

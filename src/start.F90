@@ -194,6 +194,9 @@ subroutine start
   if (do_restart) then
      write(*,*) "Doing restart: ", restart_file_name
      call restart_init_h5
+#ifdef HAVE_HDF5_OUTPUT
+     if (hdf5_appending) call hdf5_trim_after(time)
+#endif
      ! ye_prev feeds dyedt_hydro (output) on the first step
      ye_prev = ye
      !warning, this will adjust out put times
