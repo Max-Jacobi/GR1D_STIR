@@ -64,6 +64,7 @@ X = np.zeros((len(d), len(NET)))
 for j, s in enumerate(NET):
     if s in d.dtype.names:   # network species MESA does not have start at 0
         X[:, j] = d[s]
+FOLD = {s: t for s, t in FOLD.items() if s in d.dtype.names}   # smaller MESA nets before carbon burning
 for s, t in FOLD.items():
     X[:, NET.index(t)] += d[s]
     print(f"folded {s:5s} -> {t:5s} {(d[s] * dm).sum() / MSUN:10.3e} Msun")
