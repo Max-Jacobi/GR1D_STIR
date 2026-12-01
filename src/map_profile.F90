@@ -4,7 +4,7 @@ subroutine map_profile(lprofile_name)
   use GR1D_module
   use grad_module, only: QuadraticInterpolation1D, LinearInterpolation1D
 #ifdef HAVE_BURN
-  use composition, only: nspec_net, aion, zion
+  use composition, only: nspec_net, aion, zion, composition_fill
   use nse, only: nse_solve
 #endif
   implicit none
@@ -13,6 +13,9 @@ subroutine map_profile(lprofile_name)
   integer profile_zones
   
   real*8 buffer, dmass, dx
+#ifdef HAVE_BURN
+  real*8 dye_max, mfill(4), dxfill(4), w_tab, dwdt
+#endif
   integer i,ibuffer
   
   integer keytemp,keyerr,eosflag
@@ -151,11 +154,13 @@ subroutine map_profile(lprofile_name)
   !   T >= T_eos_low : NSE at the progenitor (rho, T, ye).  This includes the
   !                    T >= T_eos_high zones, whose Yion the EOS does not read but
   !                    which is advected and used once the zone cools.
-  !   T <  T_eos_low : the progenitor abundances mapped onto the network species and
-  !                    rescaled to sum X = 1 (free n,p empty), with ye taken from the
-  !                    composition, ye = sum Z_i Y_i, as in the stellar-EOS regime.
-  ! eos_switch = "rho": no NSE; the second case applies at any T, except that ye
-  ! is kept from the progenitor above rho_eos_low.
+  !   T <  T_eos_low : the progenitor abundances; the mass they do not account for goes
+  !                    to H1, Fe54, Fe56 such that ye is reproduced (composition_fill).
+  ! eos_switch = "rho": no NSE (unless nse_T_min); the second case applies at any T.
+  ! ye is the progenitor's.  Only where the stellar EOS is alone (w = 0) it is set to
+  ! sum Z_i Y_i, which differs from it only as far as the fill could not match it.
+  dye_max = 0.0d0
+  mfill = 0.0d0
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
      if ((eos_switch .eq. 'T' .and. tk .ge. T_eos_low) .or. &
@@ -168,13 +173,18 @@ subroutine map_profile(lprofile_name)
         endif
      else
         Yion(nspec_net+1:,i) = 0.0d0
-        Yion(:,i) = Yion(:,i) / sum(aion*Yion(:,i))
-        ! eos_switch = "rho": keep the progenitor ye above rho_eos_low, where
-        ! nuc_eos reads it (same cut as in Step)
-        if (eos_switch .eq. 'T' .or. rho(i)/rho_gf .le. rho_eos_low) &
-             ye(i) = sum(zion*Yion(:,i))
+        call composition_fill(Yion(:,i), ye(i), dxfill)
+        if (i.gt.ghosts1 .and. i.le.n1-ghosts1) mfill = mfill + dxfill*rho(i)*volume(i)
+        call composite_weight(rho(i)/rho_gf, temp(i), w_tab, dwdt)
+        if (w_tab .le. 0.0d0) then
+           if (i.gt.ghosts1 .and. i.le.n1-ghosts1) &
+                dye_max = max(dye_max, abs(ye(i) - sum(zion*Yion(:,i))))
+           ye(i) = sum(zion*Yion(:,i))
+        endif
      endif
   enddo
+  write(*,"(a,es10.3)") " map_profile: largest change of the progenitor ye = ", dye_max
+  write(*,"(a,4es10.3)") " map_profile: mass filled in as H1, Fe54, Fe56, own mix [Msun] = ", mfill
 #endif
 
   if (do_rotation.and.set_omega) then

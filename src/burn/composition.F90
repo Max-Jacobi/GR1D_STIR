@@ -13,16 +13,19 @@
 !   network simply never touches the appended nucleon slots (Step.F90 advances only
 !   Yion(1:nspec_net,i), so n,p stay frozen).
 !
-!   A network that already contains n and p (e.g. aprox19, with weak rates) needs no
-!   augmentation: set track_free_nucleons=.false. and this module is a pass-through
-!   (nspec == nspec_net), so the rest of the code is unchanged and the nucleons burn
-!   normally.  That is the whole point of routing the composition through here.
+!   Fe54 and Fe56 are appended the same way.  They hold the iron-group mass of the
+!   progenitor that the network has no species for (see composition_fill), and they
+!   let NSE bind neutrons: with N=Z nuclei only, X_n >= 1 - 2 Ye (4% at Ye = 0.48),
+!   which puts the Helmholtz energy above the table's and inverts the blend window.
+!
+!   Species the network already has are not appended.  track_free_nucleons = .false.
+!   appends nothing (nspec == nspec_net).
 !
 ! LAYOUT
 !   Slots 1..nspec_net  : the network species, in pynet's order (the network only
 !                         ever sees these).
-!   Slots nspec_net+1.. : appended free nucleons (n then p), present only when
-!                         track_free_nucleons=.true.
+!   Slots nspec_net+1.. : appended inert species, those of (n, p, Fe54, Fe56) that
+!                         the network lacks, in this order.
 !
 ! UNITS
 !   aion, zion           : dimensionless mass and proton numbers
@@ -50,7 +53,10 @@ module composition
   real(8), allocatable, save :: nuclei_binding_energy(:), nuclei_mass_excess(:)
 
   public :: nspec, nspec_net, aion, zion, nuclei_binding_energy, nuclei_mass_excess
-  public :: composition_init, composition_massfracs
+  public :: composition_init, composition_massfracs, composition_fill
+
+  ! slots of the species composition_fill uses (0: not in the composition)
+  integer, save :: ip = 0, ife54 = 0, ife56 = 0
 
   ! Define a structure to hold the data
   type :: isotope
@@ -70,33 +76,26 @@ contains
   ! Build the full composition from the pynet network.  Called once at startup,
   ! BEFORE allocate_vars (which sizes Yion with nspec) and nse_init (which uses the
   ! full species arrays).
-  !   track_free_nucleons = .true.  -> append free n,p (network must NOT already
-  !                                    contain them)
+  !   track_free_nucleons = .true.  -> append those of n, p, Fe54, Fe56 the network lacks
   !                       = .false. -> full == network (use this for aprox19 etc.)
   subroutine composition_init(track_free_nucleons)
     logical, intent(in) :: track_free_nucleons
+    integer, parameter :: ninert = 4
+    real(8), parameter :: ain(ninert) = (/ 1.0d0, 1.0d0, 54.0d0, 56.0d0 /)
+    real(8), parameter :: zin(ninert) = (/ 0.0d0, 1.0d0, 26.0d0, 26.0d0 /)
     integer :: k, nadd
-    logical :: has_n, has_p
+    logical :: add(ninert)
 
     nspec_net = pyn_nspec
 
-    ! detect free nucleons (A==1) already present in the network
-    has_n = .false.; has_p = .false.
-    do k = 1, nspec_net
-      if (nint(pyn_aion(k)) == 1 .and. nint(pyn_zion(k)) == 0) has_n = .true.
-      if (nint(pyn_aion(k)) == 1 .and. nint(pyn_zion(k)) == 1) has_p = .true.
+    do k = 1, ninert
+      add(k) = track_free_nucleons .and. &
+           .not. any(nint(pyn_aion) == nint(ain(k)) .and. nint(pyn_zion) == nint(zin(k)))
     end do
-
-    if (track_free_nucleons) then
-      if (has_n .or. has_p) then
-        write(*,*) "composition_init: track_free_nucleons=.true. but the network ", &
-                   "already contains free n and/or p -- set it .false. for this network."
-        stop "Aborting!"
-      end if
-      nadd = 2
-    else
-      nadd = 0
-    end if
+    nadd = count(add)
+    if (track_free_nucleons .and. .not. (add(1) .and. add(2))) write(*,*) &
+         "composition_init: NOTE the network has its own free n and/or p, they burn", &
+         " and no inert copy is added"
 
     nspec = nspec_net + nadd
     allocate(aion(nspec), zion(nspec))
@@ -104,19 +103,68 @@ contains
 
     aion(1:nspec_net) = pyn_aion
     zion(1:nspec_net) = pyn_zion
+    aion(nspec_net+1:) = pack(ain, add)
+    zion(nspec_net+1:) = pack(zin, add)
 
-    if (nadd == 2) then
-      ! appended free nucleons: neutron then proton.  A free nucleon is unbound,
-      ! so its binding energy is 0 (it still contributes to Ye via its protons).
-      aion(nspec_net+1) = 1.0d0; zion(nspec_net+1) = 0.0d0
-      aion(nspec_net+2) = 1.0d0; zion(nspec_net+2) = 1.0d0
-    end if
+    ip    = findloc(nint(aion) == 1  .and. nint(zion) == 1,  .true., dim=1)
+    ife54 = findloc(nint(aion) == 54 .and. nint(zion) == 26, .true., dim=1)
+    ife56 = findloc(nint(aion) == 56 .and. nint(zion) == 26, .true., dim=1)
 
     call Get_BE_and_ME_given_species( &
           aion, zion, &
           nuclei_binding_energy, nuclei_mass_excess, nspec)
 
   end subroutine composition_init
+
+  ! ---------------------------------------------------------------------------
+  ! Fill the mass a progenitor composition does not account for, m = 1 - sum X, so
+  ! that sum X = 1 and sum Z_i Y_i comes as close to ye as possible.  The mean charge
+  ! per baryon of the missing mass, q = (ye - sum Z_i Y_i)/m, says what it is:
+  !   q above the zone's own mix : H1 + own mix      (hydrogen envelope)
+  !   26/54 to the own mix       : Fe54 + own mix
+  !   26/56 to 26/54             : Fe54 + Fe56       (outer iron core)
+  !   below 26/56                : Fe56, with a ye error
+  ! "own mix" scales the zone's abundances up, so no species is introduced that the
+  ! progenitor does not have there.  Free neutrons are never added: each costs
+  ! about 8 MeV, and no cold progenitor layer contains them.
+  !   dX : mass added as (H1, Fe54, Fe56, own mix)
+  subroutine composition_fill(Y, ye, dX)
+    real(8), intent(inout) :: Y(nspec)
+    real(8), intent(in)    :: ye
+    real(8), intent(out)   :: dX(4)
+    real(8), parameter :: z54 = 26.0d0/54.0d0, z56 = 26.0d0/56.0d0
+    real(8) :: s, m, zown, q, f
+
+    dX = 0.0d0
+    s = sum(aion*Y)
+    m = 1.0d0 - s
+    if (m > 1.0d-12 .and. (ip == 0 .or. ife54 == 0 .or. ife56 == 0)) then
+      write(*,*) "composition_fill: H1, Fe54 and Fe56 are needed to hold the missing mass", m
+      stop "Aborting!  (track_free_nucleons = 1 appends them)"
+    end if
+    if (m > 1.0d-12) then
+      zown = sum(zion*Y)/s
+      q    = (ye - sum(zion*Y))/m
+      if (q > zown) then
+        f = min(1.0d0, (q - zown)/(1.0d0 - zown))
+        dX(1) = f*m;  dX(4) = (1.0d0 - f)*m
+      else if (q >= z54) then
+        f = (zown - q)/(zown - z54)
+        dX(2) = f*m;  dX(4) = (1.0d0 - f)*m
+      else if (q >= z56) then
+        f = (q - z56)/(z54 - z56)
+        dX(2) = f*m;  dX(3) = (1.0d0 - f)*m
+      else
+        dX(3) = m
+      end if
+      Y = Y*(1.0d0 + dX(4)/s)
+      Y(ip)    = Y(ip)    + dX(1)
+      Y(ife54) = Y(ife54) + dX(2)/54.0d0
+      Y(ife56) = Y(ife56) + dX(3)/56.0d0
+    end if
+    Y = max(Y, 1.0d-50)
+    Y = Y/sum(aion*Y)
+  end subroutine composition_fill
 
   ! ---------------------------------------------------------------------------
   ! Mass-fraction diagnostics in the layout of the nuc_eos table: free neutrons,

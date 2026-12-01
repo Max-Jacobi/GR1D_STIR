@@ -467,7 +467,7 @@ module GR1D_module
   real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density (CompOSE: 939.56542)
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
-  logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
+  logical :: track_free_nucleons = .true. !append inert n, p, Fe54, Fe56 (those the network lacks), see composition.F90
   logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
   ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").
   ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
