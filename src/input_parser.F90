@@ -109,7 +109,7 @@ subroutine input_parser
 #ifdef HAVE_BURN
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
-     call get_logical_parameter('do_burn',do_burn)
+     if(has_parameter('do_burn')) call get_logical_parameter('do_burn',do_burn)
      if(has_parameter('do_network')) call get_logical_parameter('do_network',do_network)
      if(has_parameter('network_after_bounce')) &
           call get_logical_parameter('network_after_bounce',network_after_bounce)
@@ -124,9 +124,14 @@ subroutine input_parser
      if(has_parameter('eos_switch')) call get_string_parameter('eos_switch',eos_switch)
      if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
      if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
+     if(has_parameter('nse_T_min')) call get_double_parameter('nse_T_min',nse_T_min)
+     if(has_parameter('eos_blend_mode')) call get_integer_parameter('eos_blend_mode',eos_blend_mode)
      if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
      if(eos_switch.eq.'rho'.and.rho_eos_low.ge.rho_eos_high) &
           stop "input_parser: need rho_eos_low < rho_eos_high"
+     if(has_parameter('burn_T_min')) call get_double_parameter('burn_T_min',burn_T_min)
+     if(has_parameter('do_thermal_nu')) call get_logical_parameter('do_thermal_nu',do_thermal_nu)
+     if(has_parameter('burn_dt_frac')) call get_double_parameter('burn_dt_frac',burn_dt_frac)
 #endif
   endif
   if(eoskey.eq.1) then
@@ -301,9 +306,6 @@ subroutine input_parser
      call get_logical_parameter('force_restart_dump',force_restart_output)
      if(do_turbulence) call get_logical_parameter('read_v_turb',read_v_turb)
 #ifdef HAVE_BURN
-     if(has_parameter('restart_keep_initial_composition')) &
-          call get_logical_parameter('restart_keep_initial_composition', &
-          restart_keep_initial_composition)
 #endif
   endif
 

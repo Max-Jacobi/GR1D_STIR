@@ -1,0 +1,142 @@
+##### Job parameters #######
+jobname			=	"PISN He200 (Marchant+ 2019), aprox13, Helmholtz only"
+GR			=	1		# 1 for GR, 0 for Newtonian
+outdir 			= 	"runs/pisn_he200"
+initial_data		=	"Collapse"	# "Sedov", "Shocktube", "OSC", "Collapse", "M1test"
+profile_name		=	"./profiles/pisn_he200.short"	# from profiles/mesa2gr1d.py
+WHW02profile		=	0	# radii in the profile are cell centres
+profile_type		=	1		# 1: .short format
+gravity_active		=	1		# do we want gravity?
+ntmax			=	100000000	# maximum timestep
+tend			=	1.0d4	# maximum time [s]
+tend_wallclock = 1.0d6	# maximum wallclock time [s]
+
+####### Grid parameters #######
+geometry		=	2		# 1: planar, 2: spherical
+gridtype		=	"log"	# geometric grid from grid_custom_dx1 to grid_rmax
+### custom & custom2 input parameters ###
+grid_custom_rad1	=	20.0d5		# radial extent of custom grid (log outside)
+grid_custom_dx1		=	2.0d7	# innermost zone [cm]
+
+rmax_from_profile	=	0	# use grid_rmax
+grid_rmax		=	1.5849d12	# 20 R_cut, the profile is padded to 22 R_cut
+rho_cut 		=	2.0d3		# density to cut profile at if rmax_from_profile = 1
+
+radial_zones		=	1200	# dr/r = 0.0050 outside ~4e9 cm
+ghosts1			=	4		# number of ghost cells
+
+
+####### Hydro Parameters #######
+do_hydro		=	1		# 1 for hydro on
+iorder_hydro		=	2		# RK order for hydro 
+cffac			=	0.5d0		# CFL factor
+reconstruction_method	=	"ppm"		# "tvd", "pc","ppm"
+ppm_origin_TVD		=	5		
+tvd_limiter		=	"MC"		# MC, minmod,
+flux_type		= 	"HLLE"		# HLLE
+
+####### EOS parameters #######
+eoskey			=	3		# hybrid: 1
+						# poly: 2
+						# hot nuclear: 3
+						# ideal: 4
+eos_table_name 		= "tables/Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5"
+eos_table_mref = 931.49410242d0
+eos_table_has_me = 0
+limit_EoS_table   = 0
+hybridgamma_th		=	1.30d0		# hybrid gamma_th
+hybridgamma1		=	1.31d0		# hybrid gamma_th
+hybridgamma2		=	2.40d0		# hybrid gamma_th
+
+####### BURN parameters #######
+helm_table_name   = "src/helmeos/helm_table.dat"
+track_free_nucleons = 1		# track inert free n,p so NSE/composition can carry Ye/=0.5 (set 0 for networks that already include n,p, e.g. aprox19)
+eos_switch        = "rho"	# EOS regime by density, 1d8-1d9 g/cc is never reached: pure Helmholtz
+do_thermal_nu		=	1	# thermal neutrino losses (sneut5), local sink
+burn_dt_frac		=	0.05d0	# max fractional thermal energy change per step from burning and cooling
+eos_offset_rho    = 1.0d8	# transition density [g/cc] where the Helmholtz<->nuc_eos energy offset is matched
+
+####### Output parameters #######
+ntinfo			=	100		# stdout
+dynamic_output_control  = 	1		# use output_control.F90
+vs_mass			=	0		# output .xg files vs mass_bary
+small_output		=	0		# used to limit .xg files
+dtout			=	1.0d1	# time between outputs [s]
+dtout_scalar		=	1.0d0	# time between scalar out [s]
+ntout			=	-1		# output every timesteps
+ntout_scalar		=	-1		# scalar output
+
+
+####### Restart parameters #######
+ntout_restart		=	-1		# restart output frequency in timesteps
+dtout_restart		=	1.0d3	# restart output frequency in time [s]
+do_restart 		= 	0
+restart_file_name	=	""
+read_v_turb             =       0               # 1 if you are restarting from a simulation that includes turbulence, 0 otherwise
+force_restart_dump	=	0		# keep this 0 to maintain output frequency, 1 forces output at start
+
+########## M1 settings ##########
+do_M1		 	=       0			#1 for M1 transport scheme
+v_order			=	-1
+evolution_radii		=	6.0d7			#radii to evolve neutrinos out to
+extraction_radii	=	5.0d7			#radii to extract neutrinos from
+number_species		=	3			#number of neutrino species, limited 
+							#options will work, must be comensurate with table
+number_groups		=	18			#number of energy groups, limited 
+							#options will work, must be comensurate with table
+opacity_table 		=	"NuLib_SFHo_rho82_temp85_ye51_ng18_ns3_Itemp85_Ieta81_version1.0_20210217.h5"
+number_eas		=	3			#number of opacity variables to read in
+M1closure		=	'ME'
+testcase		=	0			#if you want a test case set this to the
+							#test case number, along with M1test as "initial_data"
+include_epannihil_kernels =	0			#for full nux thermal treatment
+include_nes_kernels	= 	1			#to read in inelastic neutrino electron scattering kernels
+nes_evolution_type	=	1			#0: no nes, 1: explicit nes, 2: implicit nes
+energycoupling_evolution_type =	1			#0: no coupling, 1: explicit coupling, 2: implicit coupling
+
+
+M1_control		=	1			#1 means you must specify the settings for each phase
+							# in the parameter file, collapse, bounce and postbounce.	
+
+M1_phase1phase2_density =	1.0d12			#central density to switch to phase 2
+M1_phase2phase3_pbtime  =	0.02d0			#post bounce time to switch to phase3
+
+M1_phase1_reconstruction =	'tvd'			#reconstruction method for both matter and neutrinos (phase1 must match above)
+M1_phase2_reconstruction =	'ppm'
+M1_phase3_reconstruction =	'ppm'
+
+M1_phase1_cffac 	=	0.5d0			#CFL factor, typically needs to be reduced near bounce
+M1_phase2_cffac 	=	0.2d0			
+M1_phase3_cffac		=	0.5d0
+
+M1_phase1_ns		=	1			#number of species to evolve
+M1_phase2_ns		=	3
+M1_phase3_ns		=	3
+
+M1_phase1_ies_way	=	1			#0 is none, 1 is explicit inelastic scattering, 2 is implicit (phase1 must match above)
+M1_phase2_ies_way	=	2			
+M1_phase3_ies_way	=	1
+
+M1_phase1_encpl_way	=	1			#0 is none, 1 is explicit energycoupling, 2 is implicit (phase1 must match above)
+M1_phase2_encpl_way	=	1			
+M1_phase3_encpl_way	=	1
+
+do_M1_extra_heating	=	0
+M1_heat_fac		=	1.0d0
+
+####### Neutrino parameters #######
+fake_neutrinos		=	0		# 1 for ANY fake neutrino scheme
+
+####### Atmosphere parameters #######
+atmo_rho_rel_min	=	0.0d0
+atmo_rho_abs_min	=	1.0d-9	# below the ambient medium of the profile (9.0d-8 g/cc)
+atmo_fac		=	0.1d0
+
+####### Rotation #######
+do_rotation		=	0	# 1 for 1D rotation
+
+###### Turbulence #######
+do_turbulence           =       0       # 1 for turbulence of Boccioli et al. (2021)
+alpha_turb              =       1.5d0   # MLT parameter for turbulence
+tpb_for_turbulence      =       -1.0d0  # time post bounce after which you want to turn on turbulence (-1 if you want it always on)
+

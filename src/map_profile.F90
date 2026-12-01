@@ -24,7 +24,6 @@ subroutine map_profile(lprofile_name)
 
   real*8,allocatable,save :: pradius_new(:), pvel_new(:)
   
-  real*8 :: kboltz_cgs = 1.380662d-16
   
 #ifdef HAVE_BURN
   integer profile_compo_zones, nspec_profile, j, nse_ierr
@@ -96,7 +95,7 @@ subroutine map_profile(lprofile_name)
   pomega = pomega / time_gf
   
   if(eoskey.eq.3) then
-     ptemp = ptemp * kboltz_cgs / mev_to_erg
+     ptemp = ptemp / temp_mev_to_kelvin
   endif
   
   do i=1,n1
@@ -159,7 +158,8 @@ subroutine map_profile(lprofile_name)
   ! is kept from the progenitor above rho_eos_low.
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
-     if (eos_switch .eq. 'T' .and. tk .ge. T_eos_low) then
+     if ((eos_switch .eq. 'T' .and. tk .ge. T_eos_low) .or. &
+         (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. tk .ge. nse_T_min)) then
         call nse_solve(rho(i)/rho_gf, tk, ye(i), Yion(:,i), nse_ierr)
         if (nse_ierr .ne. 0) then
            write(*,*) "map_profile: nse_solve failed at zone", i
@@ -349,7 +349,6 @@ subroutine map_limit(lprofile_name)
        pye(:),pomega(:)
   
   
-  real*8 :: kboltz_cgs = 1.380662d-16
 
 ! read profile      
   open(666,file=trim(lprofile_name),status='unknown', & 

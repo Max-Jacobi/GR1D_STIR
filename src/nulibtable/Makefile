@@ -7,7 +7,7 @@ NT_SOURCES=nulibtable.F90 \
 NT_OBJECTS=$(NT_SOURCES:.F90=.o )
 
 #take care of EOS dependences etc
-EXTRAINCS = $(HDF5INCS)
+EXTRAINCS = $(HDF5INCS) -I..
 EXTRAOBJECTS = $(HDF5LIBS)
 
 all: nulibtable.a

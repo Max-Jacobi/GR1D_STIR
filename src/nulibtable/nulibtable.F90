@@ -1,6 +1,7 @@
 !-*-f90-*-
 module nulibtable
 
+  use physconst, only: mev_cgs, msun_cgs, c_cgs
   implicit none
 
   integer :: nulibtable_number_species
@@ -251,7 +252,7 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
   integer :: ins,ing_in,ing_out
   real*8 :: xeas(eas_n1*eas_n2*(eas_n2+1)/2)
   integer :: index
-  real*8 :: energy_conversion = 1.60217733d-6*5.59424238d-55
+  real*8 :: energy_conversion = mev_cgs/(msun_cgs*c_cgs**2)  ! MeV in code units
   ! detailed-balance factors exp(-(E_out-E_in)/T) for the upper triangle:
   ! the same for every species and both moments, computed once
   real*8 :: dbfac(eas_n2,eas_n2)
@@ -347,7 +348,7 @@ subroutine nulibtable_inelastic_single_species_range_energy2(xtemp,xeta, &
   integer :: ing_in,ing_out
   real*8 :: xeas(eas_n1*(eas_n1+1)/2)
   integer :: index
-  real*8 :: energy_conversion = 1.60217733d-6*5.59424238d-55
+  real*8 :: energy_conversion = mev_cgs/(msun_cgs*c_cgs**2)  ! MeV in code units
   integer :: startindex,endindex
 
   if(size(eas,1).ne.nulibtable_number_groups) then
@@ -430,7 +431,7 @@ subroutine nulibtable_epannihil_range_species_range_energy2(xtemp,xeta, &
   integer :: ins,ing_this,ing_that
   real*8 :: xeas(eas_n1*eas_n2*eas_n3*2)
   integer :: index
-  real*8 :: energy_conversion = 1.60217733d-6*5.59424238d-55
+  real*8 :: energy_conversion = mev_cgs/(msun_cgs*c_cgs**2)  ! MeV in code units
 
 
   if(size(eas,1).ne.nulibtable_number_species) then
@@ -512,7 +513,7 @@ subroutine nulibtable_epannihil_single_species_range_energy2(xtemp,xeta, &
   integer :: ing_this,ing_that
   real*8 :: xeas(eas_n1*eas_n2*2)
   integer :: index
-  real*8 :: energy_conversion = 1.60217733d-6*5.59424238d-55
+  real*8 :: energy_conversion = mev_cgs/(msun_cgs*c_cgs**2)  ! MeV in code units
   integer :: startindex,endindex
 
   if(size(eas,1).ne.nulibtable_number_groups) then

@@ -10,7 +10,7 @@ FOBJECTS=$(FSOURCES:.f=.o)
 
 EXTRADEPS=timers.o
 
-MODINC=$(HDF5INCS)
+MODINC=$(HDF5INCS) -I..
 
 all: nuc_eos.a
 

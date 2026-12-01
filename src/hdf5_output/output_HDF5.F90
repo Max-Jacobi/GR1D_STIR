@@ -64,8 +64,9 @@ subroutine output_all_HDF5(modeflag)
 
 #ifdef HAVE_BURN
   real*8 abar_buf(n1),zbar_buf(n1),regime_buf(n1)
-  real*8 ysum,T_kelvin
+  real*8 ysum,w_tab,dwdt
 #endif
+  real*8 temp_stop
 
   call hdf5_initialize()
 
@@ -82,24 +83,37 @@ subroutine output_all_HDF5(modeflag)
 
         ! This is to calculate things like mass fractions and chemical
         ! potentials
-        ! (only the tabulated EOS has a temperature; analytic-EOS problems such
-        ! as shocktubes never set it)
-        if (eoskey.eq.3 .and. temp(k) .lt. 1.0d-5) then
+        ! 1e-5 MeV guards the nuc_eos table; a zone on pure Helmholtz is
+        ! valid far below that, there only an unphysical T <= 0 stops (only the
+        ! tabulated EOS has a temperature, analytic-EOS problems never set it)
+        temp_stop = 1.0d-5
+#ifdef HAVE_BURN
+        if (eoskey.eq.3) then
+           call composite_weight(rho(k)/rho_gf,temp(k),w_tab,dwdt)
+           if (w_tab.le.0.0d0 .or. eos_switch.eq.'rho') temp_stop = 1.0d-30
+        endif
+#endif
+        if (eoskey.eq.3 .and. temp(k) .lt. temp_stop) then
               write(*,*) "temp do loop 3: ", k, temp(k), rho(k)/rho_gf, eps(k)/eps_gf, ye(k), atmo(k)
               stop "temperature too low before eos"
           endif
         call eos_full(k,rho(k),temp(k),ye(k),eps(k),press(k),pressth(k), &
           entropy(k),cs2(k),eosdummy(2),&
-          eosdummy(3),eosdummy(4),massfrac_a(k),massfrac_h(k), &
-          massfrac_n(k),massfrac_p(k),massfrac_abar(k),massfrac_zbar(k), &
+          eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+          eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
           elechem(k),eosdummy(12),eosdummy(13),eosdummy(14), &
           keytemp,keyerr,eoskey,eos_rf_prec)
         if (keyerr.ne.0) stop "problem in output_HDF5: eos"
-          if (eoskey.eq.3 .and. temp(k) .lt. 1.0d-5) then
+          if (eoskey.eq.3 .and. temp(k) .lt. temp_stop) then
               write(*,*) "temp do loop 3: ", temp(k)
               stop "temperature too low after eos"
           endif
      enddo
+#if HAVE_NUC_EOS
+     ! eos_full does not return mass fractions for eoskey=3; fill them here so
+     ! the first dump (before any postStep_analysis) has them too
+     if (eoskey.eq.3) call fill_massfractions
+#endif
 
      ! Append time for this dump
      call hdf5_append_xg_scalar("time", time)
@@ -400,21 +414,12 @@ subroutine output_all_HDF5(modeflag)
            abar_buf(i) = 0.0d0
            zbar_buf(i) = 0.0d0
         endif
-        ! per-zone regime, same threshold logic as the burn operator split:
-        ! 0 = pure nuc_eos, 1 = NSE blend window, 2 = network
-        ! (eos_switch = "rho": by density, no NSE; 1 = blend window)
-        T_kelvin = temp(i)*temp_mev_to_kelvin
-        if (eos_switch .eq. 'rho') then
-           if (rho(i)/rho_gf .ge. rho_eos_high) then
-              regime_buf(i) = 0.0d0
-           else if (rho(i)/rho_gf .gt. rho_eos_low) then
-              regime_buf(i) = 1.0d0
-           else
-              regime_buf(i) = 2.0d0
-           endif
-        else if (T_kelvin .ge. T_eos_high) then
+        ! per-zone regime from the EOS blend weight (T or rho switch):
+        ! 0 = pure nuc_eos, 1 = blend window, 2 = Helmholtz + network
+        call composite_weight(rho(i)/rho_gf,temp(i),w_tab,dwdt)
+        if (w_tab .ge. 1.0d0) then
            regime_buf(i) = 0.0d0
-        else if (T_kelvin .ge. T_eos_low) then
+        else if (w_tab .gt. 0.0d0) then
            regime_buf(i) = 1.0d0
         else
            regime_buf(i) = 2.0d0
@@ -424,6 +429,9 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_burn_1d("abar", abar_buf, n1)
      call hdf5_append_burn_1d("zbar", zbar_buf, n1)
      call hdf5_append_burn_1d("burn_regime", regime_buf, n1)
+     ! rates of the last step [erg/g/s]
+     call hdf5_append_burn_1d("enuc_burn", enuc_burn, n1)
+     call hdf5_append_burn_1d("enu_thermal", enu_thermal, n1)
      call hdf5_close_burn_file()
 #endif
 
@@ -647,6 +655,31 @@ subroutine output_all_HDF5(modeflag)
      endif
      
      call hdf5_append_scalar("totalmass", totalmass/mass_gf)
+
+     ! global energy budget [erg], yields [Msun] and running maxima [K, g/cm^3]
+     call energy_analysis
+     call hdf5_append_scalar("E_kin", diag_ekin)
+     call hdf5_append_scalar("E_thermal", diag_eth)
+     call hdf5_append_scalar("E_grav", diag_egrav)
+     call hdf5_append_scalar("E_nuc", diag_enuc)
+     call hdf5_append_scalar("E_total", diag_ekin+diag_eth+diag_egrav+diag_enuc)
+     call hdf5_append_scalar("M_ni56", diag_mni56)
+     call hdf5_append_scalar("M_o16", diag_mo16)
+     call hdf5_append_scalar("M_si28", diag_msi28)
+     call hdf5_append_scalar("M_unbound", diag_munb)
+     call hdf5_append_scalar("E_kin_unbound", diag_ekin_unb)
+     call hdf5_append_scalar("T_c_max", diag_tc_max)
+     call hdf5_append_scalar("rho_c_max", diag_rhoc_max)
+     call hdf5_append_scalar("T_max", diag_t_max)
+     call hdf5_append_scalar("M_out", diag_mass_out)
+     call hdf5_append_scalar("E_kin_out", diag_ekin_out)
+#ifdef HAVE_BURN
+     ! nuclear power and thermal neutrino luminosity [erg/s], time integrals [erg]
+     call hdf5_append_scalar("lum_nuc", lum_nuc)
+     call hdf5_append_scalar("lum_nu_thermal", lum_nu_thermal)
+     call hdf5_append_scalar("energy_nuc", energy_nuc)
+     call hdf5_append_scalar("energy_nu_thermal", energy_nu_thermal)
+#endif
      
      if(GR) then
         if(initial_data.eq."OSC") then

@@ -1,6 +1,12 @@
 ! -*-f90-*-
 module GR1D_module
 
+  ! the one constant set. eos_amu is the reference baryon mass m_u [MeV]
+  use physconst, only: ggrav => g_cgs, clite => c_cgs, msun_cgs, &
+       mev_to_erg => mev_cgs, amu_cgs => mu_cgs, eos_amu => mu_mev, &
+       kb_erg => kb_cgs, kb_mev, temp_mev_to_kelvin => mev_kelvin, &
+       planck => h_cgs, avo => avo_cgs, hbarc_mevfm, m_e_mev => me_mev
+
   character*80 :: input_file = "parameters"
 
   ! parameters to be read
@@ -15,6 +21,9 @@ module GR1D_module
   logical force_restart_output
   logical wipe_outdir
   logical do_restart
+  logical :: restart_had_cs2 = .false.        ! interior cs2 is valid in the first SetTimeStep
+  integer, parameter :: eps_convention = 2    ! energy zero of eps, stored in restart files: m_u with electrons
+  logical :: restart_skip_timestep = .false.  ! dt, temp and cs2 come from the restart file
 
   integer profile_type   !1 for .short
   logical WHW02
@@ -84,6 +93,13 @@ module GR1D_module
   real*8 totalmass
   real*8 binding_energy_total
   real*8 binding_energy_envelope
+
+  ! global energy/mass diagnostics (energy_analysis in analysis.F90), in erg,
+  ! Msun, K and g/cm^3. The last five are running values updated every step
+  real*8 :: diag_ekin,diag_eth,diag_egrav,diag_enuc
+  real*8 :: diag_mni56,diag_mo16,diag_msi28,diag_munb,diag_ekin_unb
+  real*8 :: diag_tc_max = 0.0d0, diag_rhoc_max = 0.0d0, diag_t_max = 0.0d0
+  real*8 :: diag_mass_out = 0.0d0, diag_ekin_out = 0.0d0
 
   integer accretion_radii(11)
   real*8 accretion_rates(11)
@@ -420,18 +436,35 @@ module GR1D_module
   character*8 :: eos_switch = "T"
   real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
   real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
-  ! Code convention, shared by both EOS (and by the profile, the network and
-  ! NuLib): rho = amu n_b, eps per gram of amu baryons measured from amu per
-  ! baryon, with nuclear masses and WITHOUT the electron rest mass (electron
-  ! kinetic energy only, as in Timmes' EOS).  This is the convention of the
-  ! EOSmaker Hempel tables (SFHo), which are then used unchanged.  Other tables
-  ! are put on it once on load (start.F90, rescale_nuc_table).
-  real*8,parameter :: eos_amu = 931.49410d0  ! MeV, amu: code baryon mass and energy zero
+  ! eos_switch = "rho" only. nse_T_min > 0: above this temperature [K] and below
+  !   rho_eos_high the species are set to NSE at the hydro ye (no network), so
+  !   the Helmholtz half follows dissociation and the transport ye.
+  ! eos_blend_mode: 0 weight linear in log(rho), every quantity blended.
+  !   1 same with a quintic smoothstep weight. 2 smoothstep blend of the free
+  !   energy, pressure and derivatives consistent with it.
+  real*8 :: nse_T_min = 0.0d0
+  integer :: eos_blend_mode = 0
+  ! burn operator split (Step.F90): network only above burn_T_min, optional
+  ! thermal neutrino losses (sneut5), time step limit burn_dt_frac (<=0: off)
+  real*8 :: burn_T_min = 1.0d8    ! K
+  logical :: do_thermal_nu = .false.
+  real*8 :: burn_dt_frac = 0.05d0
+  real*8,allocatable,save :: enuc_burn(:)    ! nuclear energy generation [erg/g/s], last step
+  real*8,allocatable,save :: enu_thermal(:)  ! thermal neutrino loss [erg/g/s], last step
+  ! volume integrals of the two [erg/s] and their running time integrals [erg]
+  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
+  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
+  ! Code convention: rest mass density and eps are per atomic mass unit in the code and in both
+  ! EOS: rho = eos_amu n_b, rho (1+eps) = energy density, so eps contains the
+  ! atomic mass excesses and can be negative. The
+  ! nuc_eos table is rescaled once on load (start.F90), nothing is converted per call.
   ! Convention of the raw nuc_eos table. It is not stored in the file and
   ! differs between tables, so mref and has_me must be given in the input:
   !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
-  !   Hempel SFHo (EOSmaker):  eos_table_mref = 931.49410 (amu),     eos_table_has_me = 0
-  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density
+  !   Hempel SFHo:             eos_table_mref = 931.49410242 (amu),  eos_table_has_me = 0
+  ! The electron rest mass is INCLUDED in eps (added to a table without it), so
+  ! that electron captures conserve energy: d(eps) = -E_nu.
+  real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density (CompOSE: 939.56542)
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
   logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
@@ -440,44 +473,31 @@ module GR1D_module
   ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
   ! bounce with network_after_bounce) the network composition is only advected.
   logical :: do_network = .true.
-  ! restart from a file without a composition (written before Yion was
-  ! saved): continue with the progenitor's t = 0 composition instead of stopping
-  logical :: restart_keep_initial_composition = .false.
   logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
 #endif
 
   ! constants
   real*8,parameter :: pi = 3.14159265358979d0
   real*8,parameter :: pi4 = 12.5663706143592d0
-  real*8,parameter :: ggrav = 6.673d-8
-  real*8,parameter :: clite = 2.99792458d10
-  real*8,parameter :: clite_g = 2.99792458d10
+  ! physical constants come from physconst.F90 (use statement at the top), the
+  ! unit factors for G = c = Msun = 1 are derived from them
+  real*8,parameter :: mass_gf = 1.0d0/msun_cgs
+  real*8,parameter :: length_gf = clite**2/(ggrav*msun_cgs)
+  real*8,parameter :: time_gf = clite**3/(ggrav*msun_cgs)
+  real*8,parameter :: rho_gf = mass_gf/length_gf**3
+  real*8,parameter :: eps_gf = 1.0d0/clite**2
+  real*8,parameter :: press_gf = rho_gf*eps_gf
+  real*8,parameter :: energy_gf = mass_gf*eps_gf
+  real*8,parameter :: lum_gf = energy_gf/time_gf
 
-  real*8,parameter :: rho_gf = 1.61930347d-18
-  real*8,parameter :: press_gf = 1.80171810d-39
-  real*8,parameter :: eps_gf = 1.11265006d-21
-  real*8,parameter :: time_gf = 2.03001708d+05
-  real*8,parameter :: mass_gf = 5.02765209d-34
-  real*8,parameter :: length_gf = 6.77140812d-06
-  real*8,parameter :: energy_gf = 5.59424238d-55
-  real*8,parameter :: lum_gf = 2.7556091d-60
+  real*8,parameter :: erg_to_mev = 1.0d0/mev_to_erg
+  real*8,parameter :: massn_cgs = 1.674927211d-24  ! leakage only, not in the common set
+  real*8,parameter :: hbarc_mevcm = hbarc_mevfm*1.0d-13
 
-  real*8,parameter :: mev_to_erg = 1.60217733d-6
-  real*8,parameter :: erg_to_mev = 6.24150636d5
-  real*8,parameter :: amu_cgs = 1.66053873d-24
-  real*8,parameter :: massn_cgs = 1.674927211d-24
-  real*8,parameter :: amu_mev = 931.49432d0
-  real*8,parameter :: kb_erg = 1.380658d-16
-  real*8,parameter :: kb_mev = 8.61738568d-11
-  real*8,parameter :: temp_mev_to_kelvin = 1.1604447522806d10
-  real*8,parameter :: planck = 6.626176d-27
-  real*8,parameter :: avo = 6.0221367d23
-  real*8,parameter :: hbarc_mevcm = 1.97326966d-11
-
-  real*8,parameter :: nulib_emissivity_gf = 5.59424238d-55/(6.77140812d-06**3*2.03001708d+05)
-  real*8,parameter :: nulib_opacity_gf = 1.0d0/6.77140812d-06
-  real*8,parameter :: nulib_energy_gf = 1.60217733d-6*5.59424238d-55
-  real*8,parameter :: nulib_kernel_gf = 6.77140812d-06**3/2.03001708d+05
+  real*8,parameter :: nulib_emissivity_gf = energy_gf/(length_gf**3*time_gf)
+  real*8,parameter :: nulib_opacity_gf = 1.0d0/length_gf
+  real*8,parameter :: nulib_energy_gf = mev_to_erg*energy_gf
+  real*8,parameter :: nulib_kernel_gf = length_gf**3/time_gf
 
   real*8,parameter :: twothirds = 2.0d0/3.0d0
   real*8,parameter :: onethird = 1.0d0/3.0d0

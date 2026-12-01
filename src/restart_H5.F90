@@ -56,8 +56,7 @@ subroutine restart_output_h5
   if (do_M1) sw11 = 1
 
   ! No step taken since a restart: the file would have the name of the one this
-  ! run started from and overwrite it, with dtp = 0 or (restart_keep_initial_
-  ! composition) with the composition of t = 0.  The saved tdump_restart is
+  ! run started from and overwrite it.  The saved tdump_restart is
   ! already due, so handle_output gets here at that step as well.
   if (nt.eq.nt_restarted) return
 
@@ -102,17 +101,6 @@ subroutine restart_output_h5
   call h5dcreate_f(file_id, "dt", H5T_NATIVE_DOUBLE, dspace_id,&
        & dset_id, error)
   call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dt, dims1, error)
-  call h5dclose_f(dset_id, error)
-  call h5sclose_f(dspace_id, error)
-  cerror = cerror + error  
-
-  ! restart files are written after SetTimeStep has already computed the dt
-  ! of the coming step from dtp: save dtp too, so the restart can redo that
-  ! step of SetTimeStep exactly (see restart_init_h5)
-  call h5screate_simple_f(rank, dims1, dspace_id, error)
-  call h5dcreate_f(file_id, "dtp", H5T_NATIVE_DOUBLE, dspace_id,&
-       & dset_id, error)
-  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dtp, dims1, error)
   call h5dclose_f(dset_id, error)
   call h5sclose_f(dspace_id, error)
   cerror = cerror + error  
@@ -678,10 +666,107 @@ subroutine restart_output_h5
 
   endif
 
+  !sound speed set by SetTimeStep, so that a restart need not call it again
+  rank = 1
+  dims1(1) = n1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "cs2", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, cs2, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  !running diagnostics (outflow integrals, maxima)
+  rank = 1
+  dims1(1) = 1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_mass_out", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_mass_out, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_ekin_out", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_ekin_out, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_tc_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_tc_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_rhoc_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_rhoc_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "diag_t_max", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, diag_t_max, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  !energy zero of eps: 2 = m_u with the electron rest mass (GR1D_module)
+  rank = 1
+  dims1(1) = 1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "eps_convention", H5T_NATIVE_INTEGER, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_INTEGER, eps_convention, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
 #ifdef HAVE_BURN
-  ! composition (evolved state) and the species it refers to (A, Z), so a
-  ! restart can check it is read back into the same network
-  rank=2
+  !composition and burn diagnostics
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "energy_nuc", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, energy_nuc, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "energy_nu_thermal", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_thermal, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  dims1(1) = n1
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "enuc_burn", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enuc_burn, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "enu_thermal", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+
+  rank = 2
   dims2(1) = nspec
   dims2(2) = n1
   call h5screate_simple_f(rank, dims2, dspace_id, error)
@@ -742,7 +827,7 @@ contains
       write(outnt,"(i10.10)") nt
       fname = trim(adjustl(outdir))//"/"//trim(adjustl(varname))&
            &//"_nt_"//outnt
-      write(outtime,"(f11.7)") time
+      write(outtime,"(f15.7)") time   ! f11.7 overflowed at 1000 s
       fname = trim(adjustl(fname))//"_time_"//trim(adjustl(outtime))&
            &//"."//trim(adjustl(suffix))
 
@@ -768,6 +853,7 @@ subroutine restart_init_h5
   real*8 x1_16,D_16,S_16,T_16,press_16,X_16,Y_16,temp_16
 
   integer :: tint, dtint, tdumpint, tmsint
+  logical :: have_dset
   real*8 :: ttemp
   
   integer error,rank,cerror
@@ -776,10 +862,7 @@ subroutine restart_init_h5
   integer(SIZE_T) attrlen
   
   integer(HSIZE_T) dims1(1), dims2(2), dims3(3), dims4(4)
-  logical :: dtp_there
-  real*8 :: dtp_file
 #ifdef HAVE_BURN
-  logical :: yion_there
   integer(HSIZE_T) fdims(2), fmaxdims(2)
   real*8, allocatable :: A_file(:), Z_file(:)
   integer :: k
@@ -827,22 +910,8 @@ subroutine restart_init_h5
   call h5dclose_f(dset_id,error)
   cerror = cerror + error
 
-  ! The saved dt was already computed for the coming step.  SetTimeStep runs
-  ! again before that step and limits dt to 1.05*(incoming dt), so start it
-  ! from the step before (dtp): it then reproduces the saved dt instead of
-  ! growing it a second time.  Files without dtp keep the old behaviour.
-  call h5lexists_f(file_id, "dtp", dtp_there, error)
-  if (dtp_there) then
-     call h5dopen_f(file_id,"dtp",dset_id,error)
-     call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dtp_file,dims1,error)
-     call h5dclose_f(dset_id,error)
-     cerror = cerror + error
-     ! dtp = 0: first dump of a run, or a file rewritten at a restart by an
-     ! earlier version.  Keep dt then.
-     if (dtp_file.gt.0.0d0) dt = dtp_file
-  endif
-  ! dt = 0 as well: the file went through two such restarts.  Its step is lost,
-  ! so let the CFL condition alone set the first one.
+  ! dt = 0: file damaged by two restarts of an earlier version.  Its step is
+  ! lost, so let the CFL condition alone set the first one.
   if (dt.le.0.0d0) then
      write(*,*) "WARNING: restart file with dt = 0, first step set by CFL only"
      dt = dt_max*time_gf
@@ -1254,61 +1323,134 @@ subroutine restart_init_h5
   endif
 
 #ifdef HAVE_BURN
-  ! composition: the evolved Yion replaces the one `problem` mapped from the
-  ! progenitor.  Files written before Yion was saved stop the run unless
-  ! restart_keep_initial_composition is set.
-  call h5lexists_f(file_id, "Yion", yion_there, error)
-  if (yion_there) then
-     call h5dopen_f(file_id, "Yion", dset_id, error)
-     call h5dget_space_f(dset_id, dspace_id, error)
-     call h5sget_simple_extent_dims_f(dspace_id, fdims, fmaxdims, error)
-     call h5sclose_f(dspace_id, error)
-     call h5dclose_f(dset_id, error)
-     if (fdims(1).ne.nspec .or. fdims(2).ne.n1) then
-        write(*,*) "restart: Yion in the file has shape", fdims, &
-             " but this run has nspec, n1 =", nspec, n1
-        stop "restart file was written with a different network or grid"
-     endif
-     allocate(A_file(nspec), Z_file(nspec))
-     dims1(1) = nspec
-     call h5dopen_f(file_id, "Yion_A", dset_id, error)
-     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, A_file, dims1, error)
+  !energy zero of eps.  Files without the tag were written with another zero
+  !(Fe56, or m_u without the electron rest mass): eps and T would not match.
+  ibuffer = 0
+  dims1(1) = 1
+  call h5lexists_f(file_id, "eps_convention", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "eps_convention", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_INTEGER, ibuffer, dims1, error)
      call h5dclose_f(dset_id, error)
      cerror = cerror + error
-     call h5dopen_f(file_id, "Yion_Z", dset_id, error)
-     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Z_file, dims1, error)
-     call h5dclose_f(dset_id, error)
-     cerror = cerror + error
-     do k=1,nspec
-        if (A_file(k).ne.aion(k) .or. Z_file(k).ne.zion(k)) then
-           write(*,*) "restart: species", k, " is (A,Z) =", A_file(k), Z_file(k), &
-                " in the file but", aion(k), zion(k), " in this run"
-           stop "restart file was written with a different network (species differ)"
-        endif
-     enddo
-     deallocate(A_file, Z_file)
-     dims2(1) = nspec
-     dims2(2) = n1
-     call h5dopen_f(file_id, "Yion", dset_id, error)
-     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
-     call h5dclose_f(dset_id, error)
-     cerror = cerror + error
-     write(*,*) "restart: composition (Yion) restored"
-  else if (restart_keep_initial_composition) then
-     write(*,*) "##########################################################"
-     write(*,*) "WARNING: the restart file has no composition (Yion), it was"
-     write(*,*) "written before compositions were saved.  Continuing with the"
-     write(*,*) "composition mapped from the progenitor at t = 0"
-     write(*,*) "(restart_keep_initial_composition = 1): burning and NSE"
-     write(*,*) "changes before the restart are lost."
-     write(*,*) "##########################################################"
-  else
-     write(*,*) "The restart file has no composition (Yion): it was written"
-     write(*,*) "before compositions were saved.  Restarting would use the"
-     write(*,*) "progenitor's t = 0 composition.  To accept that, set"
-     write(*,*) "   restart_keep_initial_composition = 1"
-     stop "restart file without composition (see message above)"
   endif
+  if (eoskey.eq.3 .and. ibuffer.ne.eps_convention) then
+     write(*,*) "restart file: energy convention", ibuffer, " this code uses", eps_convention
+     write(*,*) "(0: written before the convention was stored).  Rerun from the profile."
+     stop "restart file was written with a different energy zero"
+  endif
+#endif
+
+  !sound speed; absent in old restart files, which then call SetTimeStep again
+  dims1(1) = n1
+  call h5lexists_f(file_id, "cs2", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "cs2", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, cs2, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+     restart_skip_timestep = (dt.lt.dt_max*time_gf)
+     restart_had_cs2 = .true.
+  endif
+
+  !running diagnostics (outflow integrals, maxima); absent in old restart files
+  dims1(1) = 1
+  call h5lexists_f(file_id, "diag_mass_out", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "diag_mass_out", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_mass_out, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_ekin_out", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_ekin_out, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_tc_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_tc_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_rhoc_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_rhoc_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+     call h5dopen_f(file_id, "diag_t_max", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, diag_t_max, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+
+  else
+     write(*,*) "WARNING: restart file has no running diagnostics (old file)."
+     write(*,*) "         Outflow integrals and maxima restart from zero."
+  endif
+
+#ifdef HAVE_BURN
+  !composition and burn diagnostics
+  call h5lexists_f(file_id, "Yion", have_dset, error)
+  if (.not.have_dset) then
+     write(*,*) "Restart file has no composition (Yion): it was written before"
+     write(*,*) "Yion was added to the restart files and cannot be used with the network."
+     stop "Aborting!"
+  endif
+  call h5dopen_f(file_id, "energy_nuc", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nuc, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  call h5dopen_f(file_id, "energy_nu_thermal", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_thermal, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  dims1(1) = n1
+  call h5dopen_f(file_id, "enuc_burn", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enuc_burn, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  call h5dopen_f(file_id, "enu_thermal", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
+  call h5dclose_f(dset_id,error)
+  cerror = cerror + error
+
+  ! composition, checked against the species of this run
+  call h5dopen_f(file_id, "Yion", dset_id, error)
+  call h5dget_space_f(dset_id, dspace_id, error)
+  call h5sget_simple_extent_dims_f(dspace_id, fdims, fmaxdims, error)
+  call h5sclose_f(dspace_id, error)
+  call h5dclose_f(dset_id, error)
+  if (fdims(1).ne.nspec .or. fdims(2).ne.n1) then
+     write(*,*) "restart: Yion in the file has shape", fdims, &
+          " but this run has nspec, n1 =", nspec, n1
+     stop "restart file was written with a different network or grid"
+  endif
+  allocate(A_file(nspec), Z_file(nspec))
+  dims1(1) = nspec
+  call h5dopen_f(file_id, "Yion_A", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, A_file, dims1, error)
+  call h5dclose_f(dset_id, error)
+  cerror = cerror + error
+  call h5dopen_f(file_id, "Yion_Z", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Z_file, dims1, error)
+  call h5dclose_f(dset_id, error)
+  cerror = cerror + error
+  do k=1,nspec
+     if (A_file(k).ne.aion(k) .or. Z_file(k).ne.zion(k)) then
+        write(*,*) "restart: species", k, " is (A,Z) =", A_file(k), Z_file(k), &
+             " in the file but", aion(k), zion(k), " in this run"
+        stop "restart file was written with a different network (species differ)"
+     endif
+  enddo
+  deallocate(A_file, Z_file)
+  dims2(1) = nspec
+  dims2(2) = n1
+  call h5dopen_f(file_id, "Yion", dset_id, error)
+  call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, Yion, dims2, error)
+  call h5dclose_f(dset_id, error)
+  cerror = cerror + error
 #endif
 
   if (cerror.ne.0) then

@@ -5,6 +5,10 @@ subroutine SetTimeStep
   implicit none
 
   real*8 sound,dtnew
+#ifdef HAVE_BURN
+  real*8 e_off,eps_th,edot
+#endif
+  real*8 dtburn
   integer keytemp,eosflag,keyerr
   integer i
   logical nan,inf
@@ -31,8 +35,9 @@ subroutine SetTimeStep
   ! With M1 the time step does not use cs2 (sound = c below), and the
   ! interior cs2 was already set at the final state of the previous step by
   ! the eos_full sweep in M1_conservativeupdate; only the ghost zones (read by
-  ! ppm_steepen) need it then.  The first call (also after a restart, which
-  ! does not store cs2) does every zone.
+  ! ppm_steepen) need it then.  The first call does every zone (a restart
+  ! reads cs2).
+  if (restart_had_cs2) first_call = .false.
   ghosts_only = do_M1 .and. do_hydro .and. .not.do_ye_of_rho .and. .not.first_call
   first_call = .false.
   !$omp parallel do schedule(dynamic,8) private(keytemp,eosflag,keyerr)
@@ -79,8 +84,26 @@ subroutine SetTimeStep
      endif
   enddo
 
+  ! burn limiter: nuclear heating minus thermal neutrino cooling (rates of
+  ! the previous step) may change the thermal energy, eps without the
+  ! mass-excess offset, by at most burn_dt_frac per step.  dt may drop at
+  ! once; growth stays limited to 5% per step below.
+  dtburn = huge(1.0d0)
+#ifdef HAVE_BURN
+  if (burn_dt_frac.gt.0.0d0 .and. eoskey.eq.3) then
+     do i=ghosts1+1, n1-ghosts1
+        edot = abs(enuc_burn(i) - enu_thermal(i))
+        if (edot.gt.0.0d0) then
+           call get_energy_offset(Yion(:,i), e_off)
+           eps_th = eps(i)/eps_gf - e_off
+           if (eps_th.gt.0.0d0) dtburn = min(dtburn, burn_dt_frac*eps_th/edot*time_gf)
+        endif
+     enddo
+  endif
+#endif
+
   ! if not adaptive, set time step dt
-  dt = min(dt_reduction_factor*cffac*dtnew,1.05d0*dtp)
+  dt = min(dt_reduction_factor*cffac*dtnew,1.05d0*dtp,dtburn)
   
   if (dtnew.eq.dt_max*time_gf) then
      dt_max = 1.01*dt_max
@@ -219,9 +242,8 @@ subroutine postStep_analysis
   use GR1D_module
   implicit none
 
-  !for local EOS calls
-  real*8 lrho,ltemp,lye,eosdummy(14)
-  integer i,keytemp,keyerr
+  integer i
+  real*8 vout,dmout
   
   if (initial_data.eq."Collapse".or.initial_data.eq."Collapse_inflow") then
      call get_shock_radius
@@ -247,27 +269,27 @@ subroutine postStep_analysis
 
   !fill mass fractions
 #if HAVE_NUC_EOS
-  if (eoskey.eq.3) then !if using nuclear EOS
-     keytemp = 1 !keep eps constant
-     keyerr = 0
-     do i=ghosts1+1,n1-ghosts1
-        lrho = rho(i)/rho_gf
-        ltemp = temp(i)
-        lye = ye(i)
-        call nuc_eos_full(lrho,ltemp,lye,eosdummy(1),eosdummy(2),eosdummy(3), &
-             eosdummy(4),eosdummy(5),eosdummy(6),eosdummy(7),massfrac_a(i),massfrac_h(i), &
-             massfrac_n(i),massfrac_p(i),massfrac_abar(i),massfrac_zbar(i),eosdummy(8), &
-             eosdummy(9),eosdummy(10),eosdummy(11),keytemp,keyerr,eos_rf_prec)
-        if(keyerr.ne.0) then
-           write(6,*) "############################################"
-           write(6,*) "EOS PROBLEM in poststep analysis:"
-           write(6,*) "timestep number: ",nt
-           write(6,"(i4,1P10E15.6)") i,x1(i)/length_gf,lrho,ltemp,lye
-           stop "Shouldn't fair here...."
-        endif
-     enddo
-  endif
+  if (eoskey.eq.3) call fill_massfractions
 #endif
+
+  ! running diagnostics (written with the scalars, see energy_analysis)
+  call update_maxima
+  ! ponytail: outflow from the cell-centred state of the last interior zone,
+  ! first order in time, not the HLLE boundary flux. Accumulate that flux in
+  ! flux_differences_hlle (with the RK weights) if this has to close exactly.
+  i = n1-ghosts1
+  if (atmo(i).eq.0) then
+     if (GR) then
+        vout = v(i)
+     else
+        vout = v1(i)
+     endif
+     if (vout.gt.0.0d0) then
+        dmout = 4.0d0*pi*x1(i)**2*rho(i)*vout*dt
+        diag_mass_out = diag_mass_out + dmout   ! code mass unit is Msun
+        diag_ekin_out = diag_ekin_out + 0.5d0*dmout*vout**2/energy_gf
+     endif
+  endif
 
 end subroutine postStep_analysis
 

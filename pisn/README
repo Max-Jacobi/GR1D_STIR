@@ -1,0 +1,38 @@
+PISN runs from the non-rotating helium stars of Marchant et al. 2019
+(Zenodo 3786599, MESA approx21 profiles at the onset of the pair instability).
+
+All commands from the repository root.
+
+1. Profiles (not tracked, see .gitignore)
+
+   D=<directory with the Zenodo 3786599 download>
+   tar xJf $D/preSN.tar.xz -C $D preSN/preSN_100_00.data preSN/preSN_200_00.data
+   python3 profiles/mesa2gr1d.py $D/preSN/preSN_100_00.data profiles/pisn_he100.short
+   python3 profiles/mesa2gr1d.py $D/preSN/preSN_200_00.data profiles/pisn_he200.short
+
+   The script writes <out> and <out>_compo (aprox13 order), cuts the star where
+   1e-3 Msun is left outside, pads with a cold He4 ambient medium out to
+   1.1 x 20 R_cut and prints the grid_rmax and ambient density that the
+   parfiles assume. If --rmax-factor is changed, change grid_rmax and
+   atmo_rho_abs_min in the parfile accordingly.
+
+2. Build (serial make) and run
+
+   The parfiles expect the SFHo table (stellarcollapse.org,
+   Hempel_SFHoEOS_rho222_temp180_ye60_version_1.1_20120817.h5) in tables/.
+   Link or copy it there, the directory is not tracked. The network sources
+   are in src/burn/pynucnet_aprox13, copy them to src/burn/pynucnet first.
+
+   mkdir -p tables && ln -s <path to the table> tables/
+   cp -r src/burn/pynucnet_aprox13 src/burn/pynucnet
+   make
+   mkdir -p runs
+   ./GR1D pisn/pisn_he100.par > runs/pisn_he100.log 2>&1
+   ./GR1D pisn/pisn_he200.par > runs/pisn_he200.log 2>&1
+
+   Output goes to runs/pisn_he100 and runs/pisn_he200 (xg.h5, dat.h5, burn.h5).
+   Keep the log outside the output directory, GR1D empties it at start.
+
+Published MESA values ($D/masses_table.txt): He100 has 66.44 Msun at the onset
+and peak E_kin = 7.83 foe, He200 has 108.84 Msun and 57.6 foe. Both are fully
+disrupted.

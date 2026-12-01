@@ -48,19 +48,17 @@
 module nse
 
   use composition, only: nspec, aion, zion, nuclei_binding_energy  ! full set: network plus any appended n,p
+  ! physical constants (CGS) from the common set. Y_i = n_i/(rho N_A) with N_A = 1/m_u
+  use physconst, only: m_u => mu_cgs, k_boltz => kb_cgs, h_planck => h_cgs, &
+       n_avogadro => avo_cgs, mev_to_erg => mev_cgs, e2_cgs
   implicit none
   private
 
   public :: nse_init, nse_solve, nse_solve_core
+  public :: gspin
 
   ! --- physical constants (CGS) -------------------------------------------------
   real(8), parameter :: pi          = 3.14159265358979324d0
-  real(8), parameter :: m_u         = 1.66053906660d-24   ! atomic mass unit [g]
-  real(8), parameter :: k_boltz     = 1.380649d-16        ! Boltzmann   [erg/K]
-  real(8), parameter :: h_planck    = 6.62607015d-27      ! Planck      [erg s]
-  real(8), parameter :: n_avogadro  = 6.02214076d23       ! [1/mol]
-  real(8), parameter :: mev_to_erg  = 1.602176634d-6      ! [erg/MeV]
-  real(8), parameter :: e_charge    = 4.80320425d-10      ! elementary charge [esu]
 
   ! Binding energies Q_i [MeV] come straight from the composition module (FLASH
   ! `bion`; free p and n have Q = 0).
@@ -89,11 +87,16 @@ contains
     ! Ground-state spin factors g_i = 2J_i+1: J=0 -> 1 for every nucleus in the
     ! present alpha network; a free nucleon (A=1) is J=1/2 -> 2.
     do i = 1, nspec
-      if (nint(aion(i)) == 1) then
-        gspin(i) = 2.0d0
-      else
-        gspin(i) = 1.0d0
-      end if
+      select case (1000*nint(zion(i)) + nint(aion(i)))   ! odd and odd-odd ground states of net30/net33
+      case (1, 1001, 1003, 2003, 7013, 15031);  gspin(i) = 2.0d0   ! n p t he3 n13 p31
+      case (1002, 7014, 9018);                  gspin(i) = 3.0d0   ! d n14 f18
+      case (10021, 11023);                      gspin(i) = 4.0d0   ! ne21 na23
+      case (13027, 25051);                      gspin(i) = 6.0d0   ! al27 mn51
+      case (11022);                             gspin(i) = 7.0d0   ! na22
+      case (27055, 27057);                      gspin(i) = 8.0d0   ! co55 co57
+      case (27056);                             gspin(i) = 9.0d0   ! co56
+      case default;                             gspin(i) = 1.0d0   ! even-even
+      end select
     end do
     initialized = .true.
   end subroutine nse_init
@@ -186,7 +189,7 @@ contains
 
     n_e     = rho * n_avogadro * ye
     a_e     = ( 3.0d0 / (4.0d0*pi*n_e) )**(1.0d0/3.0d0)
-    gamma_e = e_charge**2 / (a_e * kT_erg)
+    gamma_e = e2_cgs / (a_e * kT_erg)
     f_p     = coulomb_f(gamma_e)
 
     do i = 1, size(aion_)

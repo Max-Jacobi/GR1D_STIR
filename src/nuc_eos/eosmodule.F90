@@ -1,6 +1,7 @@
 !SVN:EOSdriver Revision #7
  module eosmodule
 
+   use physconst, only: mev_cgs, mu_cgs, mu_mev, g_cgs, mev_kelvin, c_cgs, kb_cgs, kb_mev_c => kb_mev
    implicit none
    
    integer,save :: nrho,ntemp,nye
@@ -67,15 +68,15 @@
    real*8,allocatable :: dlnpdlnye(:,:,:), dlnPdlnrho(:,:,:), dlnsdlnrho(:,:,:)
 
 ! constants
-   real*8,save :: mev_to_erg = 1.60217733d-6
-   real*8,save :: amu_cgs = 1.66053873d-24
-   real*8,save :: amu_mev = 931.49432d0
+   real*8,save :: mev_to_erg = mev_cgs
+   real*8,save :: amu_cgs = mu_cgs
+   real*8,save :: amu_mev = mu_mev
    real*8,save :: pi = 3.14159265358979d0
-   real*8,save :: ggrav = 6.672d-8
-   real*8,save :: temp_mev_to_kelvin = 1.1604447522806d10
-   real*8,save :: clight = 2.99792458d10
-   real*8,save :: kb_erg = 1.380658d-16
-   real*8,save :: kb_mev = 8.61738568d-11   
+   real*8,save :: ggrav = g_cgs
+   real*8,save :: temp_mev_to_kelvin = mev_kelvin
+   real*8,save :: clight = c_cgs
+   real*8,save :: kb_erg = kb_cgs
+   real*8,save :: kb_mev = kb_mev_c
 
 
  end module eosmodule

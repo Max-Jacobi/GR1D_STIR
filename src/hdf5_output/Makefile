@@ -7,6 +7,9 @@ H5_OBJECTS=$(H5_SOURCES:.F90=.o)
 
 EXTRAINCS = $(HDF5INCS) -I.. -I../nulibtable
 
+ifeq ($(HAVE_NUC_EOS),1)
+  DEFS += -DHAVE_NUC_EOS
+endif
 ifeq ($(HAVE_BURN),1)
   DEFS += -DHAVE_BURN
   EXTRAINCS += -I../burn -I../burn/pynucnet

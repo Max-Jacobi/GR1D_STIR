@@ -9,9 +9,10 @@ subroutine Step(dts)
   use leakage_rosswog
 #endif
 #ifdef HAVE_BURN
-  use burn, only: burn_newton
+  use burn, only: burn_substep
   use nse, only: nse_solve
-  use composition, only: nspec_net, nspec, zion
+  use sneut_module, only: sneut5
+  use composition, only: nspec_net, nspec, aion, zion
 #endif
   implicit none
   
@@ -25,8 +26,9 @@ subroutine Step(dts)
   
   logical nan,inf,burn_converged,nse_regime
 #ifdef HAVE_BURN
-  real*8 e_step, T_kelvin
-  integer nse_ierr
+  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar, w_tab, dwdt
+  integer nse_ierr, nsub, it_nse
+  real*8 tn_a, tn_b, g_a, g_b, tn_new, g_new, tn_e
   ! T >= T_eos_high: re-solve NSE only when |ye - sum Z_i Y_i| exceeds this
   real*8, parameter :: nse_ye_tol = 1.0d-3
 #endif
@@ -420,15 +422,21 @@ subroutine Step(dts)
   !                                 drifts from sum Z_i Y_i by more than nse_ye_tol.
   !   T_eos_low <= T < T_eos_high : NSE at the local (rho,T,ye), every step (it feeds the
   !                                 Helmholtz side of the blended EOS).
-  !   T < T_eos_low               : network; ye is overwritten with sum Z_i Y_i, so the
-  !                                 hydro ye follows the composition the stellar EOS uses.
+  !   T < T_eos_low               : network.
+  ! Who owns ye: where the table has any weight (w > 0), the hydro ye (neutrinos
+  ! change it, NSE is solved at it).  Where w = 0 the stellar EOS only sees Yion, and
+  ! ye = sum Z_i Y_i.
   ! do_burn = .false. freezes the composition (no NSE re-solve, no network).
   ! do_network = .false. switches off only the network; network_after_bounce
   ! starts it at bounce.  NSE runs in both cases.
   ! Zones are independent (NSE, network and composition write no shared
   ! state): threaded.  timer_nse sums the time of all threads.
+  enuc_burn(:) = 0.0d0
+  enu_thermal(:) = 0.0d0
   !$omp parallel do schedule(dynamic,4) reduction(+:timer_nse) &
-  !$omp private(T_kelvin,nse_regime,nse_ierr,e_step,burn_converged,t2,t3)
+  !$omp private(T_kelvin,nse_regime,nse_ierr,burn_converged,t2,t3,dtau_s,e_off_old, &
+  !$omp e_off_new,eps_th,snu,abar,zbar,w_tab,dwdt,nsub,it_nse,tn_a,tn_b,g_a,g_b, &
+  !$omp tn_new,g_new,tn_e,keyerr,keytemp,eosdummy)
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
      ! eos_switch = "rho": no NSE.  Above rho_eos_high the EOS is pure nuc_eos and
@@ -453,42 +461,142 @@ subroutine Step(dts)
               stop "Aborting!"
            endif
         endif
-     else
-        if (do_burn .and. do_network .and. (bounce .or. .not.network_after_bounce)) then
-           ! network regime: evolve the composition.  eps is NOT touched: it
-           ! already contains the composition's mass-excess energy (the e_offset
-           ! convention), so the burn's rest-mass release shows up automatically
-           ! as a lower offset -> higher thermal energy at fixed eps.  Adding
-           ! e_step here would double count it.  (e_step would only belong in
-           ! eps as a LOSS if the network had weak rates emitting neutrinos;
-           ! this one has none: enuc_weak is identically 0.)
-           ! Only the network species (slots 1..nspec_net) are advanced; any
-           ! appended free nucleons (n,p) are passive.
-           ! The network works in CGS: rho [g/cc], T [K], dt [s] (dts is in code units).
-           call burn_newton(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                            dts / time_gf, e_step, burn_converged)
-           if (.not. burn_converged) then
-              write(*,*) i, "burn not converged!"
-              write(*,*) "rho,T:", rho(i) / rho_gf, T_kelvin
+     else if (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. T_kelvin .ge. nse_T_min) then
+        ! NSE composition at the hydro ye instead of the network. eps is fixed, so T
+        ! is the root of g(T) = e(T, Y_nse(T)) - eps, which rises with T. Bracket
+        ! from the current T, then regula falsi (Illinois).
+        if (atmo(i) .ne. 0) cycle
+        tn_a = temp(i); g_a = 0.0d0; tn_b = tn_a; g_b = 0.0d0
+        do it_nse = 1, 300
+           if (it_nse .eq. 1) then
+              tn_new = tn_a
+           else if (g_a*g_b .ge. 0.0d0) then                 ! not bracketed yet: step on
+              tn_new = tn_a*merge(1.0d0/1.05d0, 1.05d0, g_a .gt. 0.0d0)
+           else
+              tn_new = (tn_a*g_b - tn_b*g_a)/(g_b - g_a)
+           endif
+           call nse_solve(rho(i)/rho_gf, tn_new*temp_mev_to_kelvin, ye(i), Yion(:,i), nse_ierr)
+           if (nse_ierr .ne. 0) then
+              write(*,*) "nse_solve not converged at zone", i, rho(i)/rho_gf, tn_new, ye(i)
               stop "Aborting!"
            endif
+           keyerr = 0
+           keytemp = 1
+           temp(i) = tn_new
+           call eos_full(i,rho(i),temp(i),ye(i),tn_e,press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+           if (keyerr .ne. 0) stop "EOS problem in the NSE composition update"
+           g_new = tn_e - eps(i)
+           if (it_nse .eq. 1 .or. g_a*g_b .ge. 0.0d0) then
+              tn_b = tn_a; g_b = g_a; tn_a = tn_new; g_a = g_new
+              if (it_nse .eq. 1) g_b = g_a
+           else if (g_new*g_a .lt. 0.0d0) then
+              tn_b = tn_a; g_b = g_a; tn_a = tn_new; g_a = g_new
+           else
+              tn_a = tn_new; g_a = g_new; g_b = 0.5d0*g_b
+           endif
+           if (g_a .eq. 0.0d0 .or. (g_a*g_b .lt. 0.0d0 .and. abs(tn_a - tn_b) .lt. 1.0d-10*tn_a)) exit
+        enddo
+        if (it_nse .gt. 300) then
+           write(*,*) "NSE temperature not converged at zone", i, rho(i)/rho_gf, tn_a, tn_b, g_a, g_b
+           stop "Aborting!"
         endif
-        ! eos_switch = "rho": above rho_eos_low nuc_eos (which reads ye) contributes
-        ! and neutrino interactions are on (same cut as in M1_updateeas).  They
-        ! change ye but not Yion, so the hydro ye is kept there.
-        if (eos_switch .eq. 'T' .or. rho(i)/rho_gf .le. rho_eos_low) &
-             ye(i) = sum(zion*Yion(:,i))
+        ! Yion and temp(i) are the last evaluation at tn_a. Outputs at the given eps
+        keyerr = 0
+        keytemp = 0
+        call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+        if (keyerr .ne. 0) stop "EOS problem after the NSE composition update"
+     else
+        ! network regime: evolve the composition.  The burn does NOT touch
+        ! eps: eps already contains the composition's mass-excess energy (the
+        ! e_offset convention), so the rest-mass release shows up automatically
+        ! as a lower offset -> higher thermal energy at fixed eps.  (An energy
+        ! term would only belong in eps as a LOSS if the network had weak rates
+        ! emitting neutrinos; this one has none.)
+        ! Only the network species (slots 1..nspec_net) are advanced; any appended
+        ! free nucleons (n,p) are passive.
+        call composite_weight(rho(i)/rho_gf, temp(i), w_tab, dwdt)   ! before the burn
+        if (do_burn .and. atmo(i) .eq. 0 .and. T_kelvin .ge. burn_T_min) then
+
+        ! local rates act over the proper time of the zone, alp*dt (W = 1)
+        dtau_s = dts/time_gf                                   ! burn wants seconds
+        if (GR) dtau_s = alp(i)*dtau_s
+
+        call get_energy_offset(Yion(:,i), e_off_old)
+        if (do_network .and. (bounce .or. .not.network_after_bounce)) then
+        call burn_substep(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
+                          dtau_s, burn_converged, nsub)
+        if (.not. burn_converged) then
+           write(*,*) "burn not converged! zone, nt, substeps:", i, nt, nsub
+           write(*,*) "rho [g/cc], T [K], dt [s]:", rho(i) / rho_gf, T_kelvin, dtau_s
+           write(*,*) "X:", Yion(:,i)*aion
+           stop "Aborting!"
+        endif
+        endif
+        ! energy generation = decrease of the mass-excess offset, i.e. exactly
+        ! the thermal energy the EOS will find at fixed eps [erg/g/s]
+        call get_energy_offset(Yion(:,i), e_off_new)
+        enuc_burn(i) = (e_off_old - e_off_new)/dtau_s
+
+        ! thermal neutrino losses, operator-split sink on eps; pure Helmholtz
+        ! zones only (w = 0: M1 is off there).  Never more than 10% of the thermal energy per step
+        ! (burn_dt_frac in SetTimeStep keeps it far below that).
+        if (do_thermal_nu .and. w_tab .le. 0.0d0) then
+           abar = 1.0d0/sum(Yion(:,i))
+           zbar = abar*sum(zion*Yion(:,i))
+           call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
+           eps_th = eps(i)/eps_gf - e_off_new
+           enu_thermal(i) = max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
+           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
+        endif
+
+        ! before the EOS call: burning can heat the zone into the blend window
+        if (w_tab .le. 0.0d0) ye(i) = sum(zion*Yion(:,i))
+
+        ! temp and press now lag the new composition and eps: redo the EOS
+        ! (eps fixed) so the next hydro step starts from a consistent state.
+        ! q is rebuilt from the primitives (prim2con) at the top of Step.
+        keyerr = 0
+        keytemp = 0
+        call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+             entropy(i),cs2(i),eosdummy(2),&
+             eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+             eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+             eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+             keytemp,keyerr,eoskey,eos_rf_prec)
+        if (keyerr.ne.0) then
+           write(*,*) "EOS problem after burn, zone", i, rho(i)/rho_gf, T_kelvin, eps(i)/eps_gf
+           stop "Aborting!"
+        endif
+        endif
+        if (w_tab .le. 0.0d0) ye(i) = sum(zion*Yion(:,i))
      endif
   enddo
   !$omp end parallel do
 
-  ! The loop above changed the primitive composition (and ye below T_eos_low).
-  ! Carry that into the conserved variables: M1 rebuilds the primitives from q
-  ! (con2prim in M1_conservativeupdate), which would otherwise undo it.
+  ! integrated nuclear power and thermal neutrino luminosity [erg/s] and their
+  ! time integrals [erg].  ponytail: rest-mass weighted proper-time rates, no
+  ! redshift to infinity; add alp factors if this is ever used in strong gravity
+  lum_nuc = 0.0d0
+  lum_nu_thermal = 0.0d0
   do i=ghosts1+1,n1-ghosts1
-     q(i,4) = q(i,1)*ye(i)
-     q(i,7:6+nspec) = q(i,1)*Yion(:,i)
+     lum_nuc = lum_nuc + enuc_burn(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
+     lum_nu_thermal = lum_nu_thermal + enu_thermal(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
   enddo
+  energy_nuc = energy_nuc + lum_nuc*dts/time_gf
+  energy_nu_thermal = energy_nu_thermal + lum_nu_thermal*dts/time_gf
+  ! M1 snapshots q (qold = q) and ends with con2prim, which would restore the
+  ! pre-burn Yion and eps.  Put the burned state into q first.
+  if (do_M1) call prim2con
 #endif
  CALL GetThisTime(t4)
  timer_burn = timer_burn + (t4 - t1)
