@@ -14,7 +14,7 @@ subroutine con2prim
      c2p_state_complete = .true.
   else
      ! Romero pressure iteration: all cases (Newtonian, rotating)
-     call con2prim_1
+     call con2prim_1(ghosts1+1,n1-ghosts1)
      c2p_state_complete = .false.
   endif
   CALL GetThisTime(t2)
@@ -24,7 +24,8 @@ end subroutine con2prim
 
 !*************************************************************************
 
-subroutine con2prim_1
+! zones iminb..imaxb (one zone when it is the fallback of con2prim_grmhd)
+subroutine con2prim_1(iminb,imaxb)
 
   use GR1D_module
   use atmos
@@ -48,7 +49,7 @@ subroutine con2prim_1
   real*8 oeps(n1), old_press(n1)
   real*8 :: t1 = 0.0d0
   real*8 :: t2 = 0.0d0
-  integer iminb,imaxb
+  integer, intent(in) :: iminb,imaxb
   integer i,j,it
   integer :: max_iterations = 1000
   integer success,pt_counter
@@ -58,8 +59,6 @@ subroutine con2prim_1
   integer keyerr,keytemp
   ! end dummies for EOS call
 
-  iminb = ghosts1+1
-  imaxb = n1-ghosts1
   tol = 1.0d-10
   low_tol = tol
   err = 1.0d0
@@ -127,7 +126,9 @@ subroutine con2prim_1
               
               ! Limit eos variables, very drastic approach
               call ApplyEOS_limits_zone(i)
+              keyerr = 0
               call eos(i,rho(i),temp(i),ye(i),eps(i),pp, keytemp,keyerr,1, eoskey,eos_rf_prec)
+              if(keyerr.ne.0) stop "con2prim: Problem with EOS (rest zone)"
               press(i) = pp
            else
               it = 0
@@ -287,7 +288,9 @@ subroutine con2prim_1
 
               ! Limit eos variables, very drastic approach
               call ApplyEOS_limits_zone(i)
+              keyerr = 0
               call eos(i,rho(i),temp(i),ye(i),eps(i),pp, keytemp,keyerr,1, eoskey,eos_rf_prec)
+              if(keyerr.ne.0) stop "con2prim: Problem with EOS (rest zone)"
               press(i) = pp
            else
               ! general case
@@ -779,7 +782,9 @@ subroutine con2prim_grmhd
 
   integer iminb, imaxb
   integer i
+  logical failed(n1)
 
+  failed = .false.
   iminb = ghosts1+1
   imaxb = n1-ghosts1
 
@@ -807,9 +812,20 @@ subroutine con2prim_grmhd
   ! few tabulated-EOS inversions in the master solve).
   !$omp parallel do schedule(dynamic)
   do i=iminb,imaxb
-     call con2prim_grmhd_zone(i)
+     call con2prim_grmhd_zone(i,failed(i))
   enddo
   !$omp end parallel do
+
+  ! Zones without an acceptable root (EOS error, no convergence, or a residual
+  ! that is too large): Romero pressure iteration, which accepts the pressure
+  ! to 1e-3 at worst and stops otherwise.  Serial: con2prim_1 is not threaded.
+  do i=iminb,imaxb
+     if (failed(i)) then
+        write(6,*) "con2prim_grmhd: zone", i, " falls back to con2prim_1, step", nt
+        call con2prim_1(i,i)
+        call con2prim_final_eos(i)
+     endif
+  enddo
 
   ! a few checks (mirror con2prim_1)
   if (GR) then
@@ -842,7 +858,9 @@ end subroutine con2prim_grmhd
 ! The zone's state is completed with one eos_full call at the root, which sets
 ! press, temp, cs2, entropy and the composition outputs as the eos_full sweeps
 ! after con2prim used to (they are skipped when this solver is used).
-subroutine con2prim_grmhd_zone(i)
+! failed = .true.: no acceptable root; the zone's primitives are left as they
+! came in and the driver runs con2prim_1 on it.
+subroutine con2prim_grmhd_zone(i,failed)
 
   use GR1D_module
   use atmos
@@ -852,6 +870,7 @@ subroutine con2prim_grmhd_zone(i)
   implicit none
 
   integer, intent(in) :: i
+  logical, intent(out) :: failed
 
 #ifdef HAVE_BURN
   integer k
@@ -868,11 +887,25 @@ subroutine con2prim_grmhd_zone(i)
   ! solver locals
   real*8 :: mu_plus, mu_root, mu_guess, h_old, discrim
   real*8 :: lo, hi, mu_a, mu_b, f_a, f_b, mu_n, fcap
-  logical :: converged, hi_known
+  real*8 :: f_root, res_tol
+  real*8 :: temp_in, v_in, v1_in, W_in
+  logical :: converged, hi_known, eos_failed
 
   integer, parameter :: maxit = 100       ! secant/bisection iterations
   real*8,  parameter :: ftol  = 1.0d-11   ! |f| < ftol*mu   (f ~ mu - 1/(hW))
   real*8,  parameter :: xtol  = 1.0d-13   ! |dmu| < xtol*mu
+  ! Largest residual accepted when |f| < ftol*mu was not reached: f/mu ~ dp/(rho h),
+  ! so ptol is a relative pressure error.  (con2prim_1 may go up to 1e-3.)  res_min
+  ! is the noise of the EOS inversion (eos_rf_prec on log10(eps+energy_shift)).
+  real*8,  parameter :: ptol    = 1.0d-4
+  real*8,  parameter :: res_min = 1.0d-9
+
+     failed = .false.
+     eos_failed = .false.
+     temp_in = temp(i)
+     v_in    = v(i)
+     v1_in   = v1(i)
+     W_in    = W(i)
 
      ! Ye is fixed for the whole solve; composition / turbulence as con2prim_1.
      if (q(i,1).ne.0.0d0) then
@@ -896,7 +929,7 @@ subroutine con2prim_grmhd_zone(i)
         eps(i) = 0.0d0
         press(i) = 0.0d0
         W(i)   = 1.0d0
-        call final_eos_state
+        call con2prim_final_eos(i)
         return
      endif
 
@@ -920,7 +953,7 @@ subroutine con2prim_grmhd_zone(i)
         W(i)   = 1.0d0
         rho(i) = q(i,1)/X(i)
         eps(i) = (q(i,3)+q(i,1)-q(i,1)/X(i))/rho(i)
-        call final_eos_state
+        call con2prim_final_eos(i)
         return
      endif
 
@@ -980,52 +1013,71 @@ subroutine con2prim_grmhd_zone(i)
 
      mu_a = mu_guess
      f_a = fmaster(mu_a)
-     call update_bracket(mu_a, f_a)
-     ! second point: one fixed-point step (f' ~ 1 for this master function)
-     mu_b = mu_a - f_a
-     if (.not.(mu_b.gt.lo .and. mu_b.lt.hi)) mu_b = 0.5d0*(lo+hi)
      mu_root = mu_a
-     if (abs(f_a) .lt. ftol*mu_a) then
-        converged = .true.
-     else
-        do it=1,maxit
-           f_b = fmaster(mu_b)
-           call update_bracket(mu_b, f_b)
-           mu_root = mu_b
-           if (abs(f_b) .lt. ftol*mu_b) then
-              converged = .true.
-              exit
-           endif
-           ! secant step, bisection if it leaves the bracket or stalls
-           if (f_b.ne.f_a) then
-              mu_n = mu_b - f_b*(mu_b-mu_a)/(f_b-f_a)
-           else
-              mu_n = 0.5d0*(lo+hi)
-           endif
-           if (.not.(mu_n.gt.lo .and. mu_n.lt.hi)) mu_n = 0.5d0*(lo+hi)
-           if (abs(mu_n-mu_b) .lt. xtol*mu_b .or. (hi-lo) .lt. xtol*hi) then
-              converged = .true.
-              exit
-           endif
-           ! the root may sit at the velocity cap: check f(mu_plus) once
-           if (.not.hi_known .and. lo .gt. 0.999d0*mu_plus) then
-              fcap = fmaster(mu_plus)
-              hi_known = .true.
-              if (fcap .le. 0.0d0) then
-                 mu_root = mu_plus
+     f_root  = f_a
+     if (.not.eos_failed) then
+        if (abs(f_a) .lt. ftol*mu_a) then
+           converged = .true.
+        else
+           call update_bracket(mu_a, f_a)
+           ! second point: one fixed-point step (f' ~ 1 for this master function)
+           mu_b = mu_a - f_a
+           if (.not.(mu_b.gt.lo .and. mu_b.lt.hi)) mu_b = 0.5d0*(lo+hi)
+           do it=1,maxit
+              f_b = fmaster(mu_b)
+              if (eos_failed) exit
+              call update_bracket(mu_b, f_b)
+              mu_root = mu_b
+              f_root  = f_b
+              if (abs(f_b) .lt. ftol*mu_b) then
                  converged = .true.
                  exit
               endif
-           endif
-           mu_a = mu_b; f_a = f_b
-           mu_b = mu_n
-        enddo
+              ! secant step, bisection if it leaves the bracket or stalls
+              if (f_b.ne.f_a) then
+                 mu_n = mu_b - f_b*(mu_b-mu_a)/(f_b-f_a)
+              else
+                 mu_n = 0.5d0*(lo+hi)
+              endif
+              if (.not.(mu_n.gt.lo .and. mu_n.lt.hi)) mu_n = 0.5d0*(lo+hi)
+              ! A small step or bracket is a root only if the residual is small
+              ! too: f can change sign across a jump of p(rho,eps).
+              if (abs(mu_n-mu_b) .lt. xtol*mu_b .or. (hi-lo) .lt. xtol*hi) then
+                 if (abs(f_b) .le. res_tol*mu_b) then
+                    converged = .true.
+                    exit
+                 endif
+                 if ((hi-lo) .lt. xtol*hi) exit
+                 mu_n = 0.5d0*(lo+hi)
+              endif
+              ! the root may sit at the velocity cap: check f(mu_plus) once
+              if (.not.hi_known .and. lo .gt. 0.999d0*mu_plus) then
+                 fcap = fmaster(mu_plus)
+                 if (eos_failed) exit
+                 hi_known = .true.
+                 if (fcap .le. 0.0d0) then
+                    mu_root = mu_plus
+                    f_root  = fcap
+                    converged = (abs(fcap) .le. res_tol*mu_plus)
+                    exit
+                 endif
+              endif
+              mu_a = mu_b; f_a = f_b
+              mu_b = mu_n
+           enddo
+        endif
      endif
 
      if (.not.converged) then
-        write(6,*) "con2prim_grmhd: master solve did not converge", &
-             i, mu_root, fmaster(mu_root), lo, hi
-        stop "con2prim_grmhd: non-convergence"
+        write(6,*) "con2prim_grmhd: no acceptable root, zone", i, &
+             " EOS error:", eos_failed, mu_root, f_root, lo, hi
+        ! undo what the EOS calls changed
+        temp(i) = temp_in
+        v(i)    = v_in
+        v1(i)   = v1_in
+        W(i)    = W_in
+        failed = .true.
+        return
      endif
 
      ! ----------------------------------------------------------------------
@@ -1052,7 +1104,7 @@ subroutine con2prim_grmhd_zone(i)
         stop "con2prim_grmhd: density <= 0"
      endif
 
-     call final_eos_state
+     call con2prim_final_eos(i)
 
 contains
 
@@ -1066,27 +1118,6 @@ contains
        hi_known = .true.
     endif
   end subroutine update_bracket
-
-  ! The zone's thermodynamic state at its final (rho, eps, ye[, Yion]): what
-  ! the eos_full sweeps after con2prim computed before (Step and
-  ! M1_conservativeupdate skip them when this solver is used).
-  subroutine final_eos_state
-    integer :: kt, ke
-    real*8  :: dd(5)
-    call ApplyEOS_limits_zone(i)
-    kt = 0
-    ke = 0
-    call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
-         entropy(i),cs2(i),dd(1),dd(2),dd(3), &
-         massfrac_a(i),massfrac_h(i),massfrac_n(i),massfrac_p(i), &
-         massfrac_abar(i),massfrac_zbar(i),elechem(i),dd(4),dd(5), &
-         nuchem(i),kt,ke,eoskey,eos_rf_prec)
-    if (ke.ne.0) then
-       write(6,*) "con2prim_grmhd: EOS error in the final state", i, &
-            rho(i)/rho_gf, temp(i), ye(i), eps(i)/eps_gf, ke
-       stop "con2prim_grmhd: Problem with EOS (final state)"
-    endif
-  end subroutine final_eos_state
 
   ! All "hat" quantities are functions of the single master variable mu; the
   ! per-zone constants (D, q_K, r, r2, h_0, v0_2, B_cons2, B_cons2r2_perp,
@@ -1141,20 +1172,27 @@ contains
   ! vA (eq. 64) and vB (eq. 65) share that single pressure.
   real*8 function fmaster(mu)
     real*8, intent(in) :: mu
-    real*8 :: rb2, wh, eh, rh, ph, ah, qm, vA, vB, nu
+    real*8 :: rb2, wh, eh, rh, rh0, ph, ah, qm, vA, vB, nu
     integer :: kt, ke
     rb2 = r_bar2(mu)
     wh  = W_hat(mu)
     eh  = eps_hat(mu)
     rh  = D/wh
+    rh0 = rh
     kt  = 0
     ke  = 0
     call eos(i, rh, temp(i), ye(i), eh, ph, kt, ke, 1, eoskey, eos_rf_prec)
-    if (ke.ne.0) then
+    ! An EOS error, or eos() replaced the state by the atmosphere (rh changed):
+    ! there is no p(rho,eps) at this mu and the solve cannot go on.
+    if (ke.ne.0 .or. rh.ne.rh0) then
        write(6,*) "con2prim_grmhd: EOS error in fmaster", i, &
-            rh/rho_gf, temp(i), ye(i), eh/eps_gf, mu
+            rh0/rho_gf, temp(i), ye(i), eh/eps_gf, mu
+       eos_failed = .true.
+       fmaster = 0.0d0
+       return
     endif
     ah  = ph/(rh*(1.0d0 + eh))              ! Kastaun eq. 66b
+    res_tol = max(res_min, ptol*ah/(1.0d0 + ah))   ! ptol*p/(rho h)
     qm  = q_bar(mu) - mu*rb2
     vA  = (1.0d0 + ah)*(1.0d0 + eh)/wh
     vB  = (1.0d0 + ah)*(1.0d0 + qm)
@@ -1163,3 +1201,68 @@ contains
   end function fmaster
 
 end subroutine con2prim_grmhd_zone
+
+!*************************************************************************
+
+! The zone's thermodynamic state at its final (rho, eps, ye[, Yion]): what the
+! eos_full sweeps after con2prim compute (Step and M1_conservativeupdate skip
+! them after con2prim_grmhd).  On an EOS error the precision of the temperature
+! inversion is reduced, then, as in Step, a little energy is added (< 0.01 of
+! eps; not with leakage or neutrinos).  Stops if neither helps.  Touches zone i only.
+subroutine con2prim_final_eos(i)
+
+  use GR1D_module
+  implicit none
+
+  integer, intent(in) :: i
+  integer :: ke, itc
+  real*8  :: prec, eps0
+
+  call ApplyEOS_limits_zone(i)
+  call full(eos_rf_prec)
+  if (ke.eq.0) return
+
+  write(6,*) "con2prim_grmhd: EOS error in the final state", nt, i, &
+       rho(i)/rho_gf, temp(i), ye(i), eps(i)/eps_gf, ke
+  prec = eos_rf_prec
+  do while (ke.ne.0 .and. prec.lt.0.9d-6)
+     prec = prec*10.0d0
+     call full(prec)
+  enddo
+  if (ke.eq.0) then
+     write(6,*) "  recovered with inversion precision", prec
+     return
+  endif
+
+  if (.not.fake_neutrinos .and. .not.do_leak_ros) then
+     eps0 = eps(i)
+     itc = 0
+     do while (ke.ne.0 .and. itc.lt.10)
+        itc = itc + 1
+        eps(i) = eps(i) + 1.0d-4*abs(eps0)
+        call full(eos_rf_prec)
+     enddo
+     if (ke.eq.0) then
+        write(6,*) "  recovered by raising eps, relative change", (eps(i)-eps0)/abs(eps0)
+        return
+     endif
+  endif
+
+  stop "con2prim_grmhd: Problem with EOS (final state)"
+
+contains
+
+  subroutine full(rfeps)
+    real*8, intent(in) :: rfeps
+    integer :: kt
+    real*8  :: dd(5)
+    kt = 0
+    ke = 0
+    call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+         entropy(i),cs2(i),dd(1),dd(2),dd(3), &
+         massfrac_a(i),massfrac_h(i),massfrac_n(i),massfrac_p(i), &
+         massfrac_abar(i),massfrac_zbar(i),elechem(i),dd(4),dd(5), &
+         nuchem(i),kt,ke,eoskey,rfeps)
+  end subroutine full
+
+end subroutine con2prim_final_eos
