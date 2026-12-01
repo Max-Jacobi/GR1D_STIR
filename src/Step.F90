@@ -497,7 +497,11 @@ subroutine Step(dts)
               stop "Aborting!"
            endif
         endif
-        ye(i) = sum(zion*Yion(:,i))
+        ! eos_switch = "rho": above rho_eos_low nuc_eos (which reads ye) contributes
+        ! and neutrino interactions are on (same cut as in M1_updateeas).  They
+        ! change ye but not Yion, so the hydro ye is kept there.
+        if (eos_switch .eq. 'T' .or. rho(i)/rho_gf .le. rho_eos_low) &
+             ye(i) = sum(zion*Yion(:,i))
      endif
   enddo
   !$omp end parallel do

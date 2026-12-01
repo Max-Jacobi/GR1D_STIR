@@ -155,6 +155,8 @@ subroutine map_profile(lprofile_name)
   !   T <  T_eos_low : the progenitor abundances mapped onto the network species and
   !                    rescaled to sum X = 1 (free n,p empty), with ye taken from the
   !                    composition, ye = sum Z_i Y_i, as in the stellar-EOS regime.
+  ! eos_switch = "rho": no NSE; the second case applies at any T, except that ye
+  ! is kept from the progenitor above rho_eos_low.
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
      if (eos_switch .eq. 'T' .and. tk .ge. T_eos_low) then
@@ -167,7 +169,10 @@ subroutine map_profile(lprofile_name)
      else
         Yion(nspec_net+1:,i) = 0.0d0
         Yion(:,i) = Yion(:,i) / sum(aion*Yion(:,i))
-        ye(i) = sum(zion*Yion(:,i))
+        ! eos_switch = "rho": keep the progenitor ye above rho_eos_low, where
+        ! nuc_eos reads it (same cut as in Step)
+        if (eos_switch .eq. 'T' .or. rho(i)/rho_gf .le. rho_eos_low) &
+             ye(i) = sum(zion*Yion(:,i))
      endif
   enddo
 #endif
