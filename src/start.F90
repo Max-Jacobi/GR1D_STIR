@@ -200,7 +200,8 @@ subroutine start
      if (M1_control_flag) then
         call M1_control
      endif
-     call restart_output_h5
+     ! no restart file until a step was taken (see restart_output_h5)
+     nt_restarted = nt
   endif
 
 end subroutine start

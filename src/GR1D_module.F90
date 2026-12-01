@@ -65,6 +65,9 @@ module GR1D_module
   logical small_output
 
   real*8 tdump,tdump_scalar,tdump_restart
+  ! time step at which this run restarted (-1: fresh start); no restart file is
+  ! written at that step (restart_output_h5)
+  integer :: nt_restarted = -1
 
   ! status variable that tells us in what RK step we are in
   integer :: rkstep = 0

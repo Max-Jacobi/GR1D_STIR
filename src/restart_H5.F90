@@ -55,6 +55,12 @@ subroutine restart_output_h5
   if (do_rotation) sw10 = 1
   if (do_M1) sw11 = 1
 
+  ! No step taken since a restart: the file would have the name of the one this
+  ! run started from and overwrite it, with dtp = 0 or (restart_keep_initial_
+  ! composition) with the composition of t = 0.  The saved tdump_restart is
+  ! already due, so handle_output gets here at that step as well.
+  if (nt.eq.nt_restarted) return
+
   basename = "restart"
   call generate_filename(basename,outdir,&
        time,nt,"h5",filename)
@@ -771,6 +777,7 @@ subroutine restart_init_h5
   
   integer(HSIZE_T) dims1(1), dims2(2), dims3(3), dims4(4)
   logical :: dtp_there
+  real*8 :: dtp_file
 #ifdef HAVE_BURN
   logical :: yion_there
   integer(HSIZE_T) fdims(2), fmaxdims(2)
@@ -827,9 +834,18 @@ subroutine restart_init_h5
   call h5lexists_f(file_id, "dtp", dtp_there, error)
   if (dtp_there) then
      call h5dopen_f(file_id,"dtp",dset_id,error)
-     call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dt,dims1,error)
+     call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dtp_file,dims1,error)
      call h5dclose_f(dset_id,error)
      cerror = cerror + error
+     ! dtp = 0: first dump of a run, or a file rewritten at a restart by an
+     ! earlier version.  Keep dt then.
+     if (dtp_file.gt.0.0d0) dt = dtp_file
+  endif
+  ! dt = 0 as well: the file went through two such restarts.  Its step is lost,
+  ! so let the CFL condition alone set the first one.
+  if (dt.le.0.0d0) then
+     write(*,*) "WARNING: restart file with dt = 0, first step set by CFL only"
+     dt = dt_max*time_gf
   endif
 
   call h5dopen_f(file_id,"nt",dset_id,error)
