@@ -94,6 +94,7 @@ subroutine output_all_HDF5(modeflag)
           massfrac_n(k),massfrac_p(k),massfrac_abar(k),massfrac_zbar(k), &
           elechem(k),eosdummy(12),eosdummy(13),eosdummy(14), &
           keytemp,keyerr,eoskey,eos_rf_prec)
+        if (keyerr.ne.0) stop "problem in output_HDF5: eos"
           if (eoskey.eq.3 .and. temp(k) .lt. 1.0d-5) then
               write(*,*) "temp do loop 3: ", temp(k)
               stop "temperature too low after eos"

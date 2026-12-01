@@ -772,7 +772,13 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   have_state = .false.
   if (keytemp .eq. 0) then
      call composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
-          have_state,st)
+          have_state,st,keyerr)
+     if (keyerr .ne. 0) then
+        ! inversion failed: no state, the caller has to recover or stop
+        xprs = 0.0d0; xent = 0.0d0; xcs2 = 0.0d0
+        xdedt = 0.0d0; xdpderho = 0.0d0; xdpdrhoe = 0.0d0
+        return
+     end if
   end if
 
   if (have_state) then
@@ -806,7 +812,7 @@ end subroutine nuc_helm_eos_short
 ! dedt, dpderho, dpdrhoe, dedt_tot), so the caller need not evaluate it again.
 ! ---------------------------------------------------------------------------
 subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
-     have_state,st)
+     have_state,st,keyerr)
 
   use GR1D_module, only: T_eos_low, T_eos_high, temp_mev_to_kelvin, &
        eos_switch, rho_eos_low, rho_eos_high
@@ -818,13 +824,14 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
   real*8,  intent(inout) :: xtemp
   logical, intent(out)   :: have_state
   real*8,  intent(out)   :: st(8)
+  integer, intent(out)   :: keyerr        ! 667: inversion failed, xtemp unchanged
 
   real*8  :: t_lo, t_hi, t_floor, t_top, t_cold, t, e_hi, e_lo, e
   real*8  :: p, s, cs2, dedt, dpde, dpdr, munu
-  integer :: keyerr
   real*8, parameter :: t_floor_k = 1.0d4      ! Helmholtz table range [K]
   real*8, parameter :: t_helm_max_k = 1.0d13
 
+  keyerr = 0
   have_state = .false.
   t_lo    = T_eos_low  / temp_mev_to_kelvin
   t_hi    = T_eos_high / temp_mev_to_kelvin
@@ -833,7 +840,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
   if (xrho .lt. 1.2d0*eos_rhomin) then
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
           t_floor, t_helm_max_k/temp_mev_to_kelvin, &
-          min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st)
+          min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st, keyerr)
      return
   end if
 
@@ -843,7 +850,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
         ! pure Helmholtz at every T
         call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
              t_floor, t_helm_max_k/temp_mev_to_kelvin, &
-             min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st)
+             min(max(xtemp,t_floor),t_helm_max_k/temp_mev_to_kelvin), xtemp, have_state, st, keyerr)
         return
      end if
      t_cold = 1.0001d0*eos_tempmin   ! lowest temperature nuc_eos is evaluated at
@@ -856,6 +863,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
            t = max(xtemp, t_cold)
            e = xenr
            call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
+           if (keyerr .ne. 0) return
            xtemp = t
            ! pure nuc_eos (w = 1) at t >= t_cold: composite_state would make the
            ! same keytemp=1 table evaluation at this t
@@ -869,7 +877,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
      ! and bracketed between the Helmholtz floor and the table's top
      t_top = 0.9999d0*eos_tempmax
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp, have_state, st)
+          t_floor, t_top, min(max(xtemp,t_floor),t_top), xtemp, have_state, st, keyerr)
      return
   end if
 
@@ -879,6 +887,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
      t = max(xtemp, t_hi)
      e = xenr
      call nuc_eos_short(xrho,t,xye,e,p,s,cs2,dedt,dpde,dpdr,munu,0,keyerr,rfeps)
+     if (keyerr .ne. 0) return
      xtemp = t
      ! w = 1 exactly when T >= T_eos_high (blend_weight): then composite_state
      ! would make the same keytemp=1 table evaluation at this t
@@ -891,10 +900,10 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,xtemp, &
      ! start from the zone's previous temperature (clamped to the window): it is
      ! usually within a few per cent of the root
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_lo, t_hi, min(max(xtemp,t_lo),t_hi), xtemp, have_state, st)
+          t_lo, t_hi, min(max(xtemp,t_lo),t_hi), xtemp, have_state, st, keyerr)
   else
      call bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps, &
-          t_floor, t_lo, min(max(xtemp,t_floor),t_lo), xtemp, have_state, st)
+          t_floor, t_lo, min(max(xtemp,t_floor),t_lo), xtemp, have_state, st, keyerr)
   end if
 
 contains
@@ -915,7 +924,7 @@ end subroutine composite_temp
 ! not converging faster than bisection (rtsafe, Numerical Recipes 9.4).
 ! ---------------------------------------------------------------------------
 subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t_start,xtemp, &
-     have_state,st)
+     have_state,st,keyerr)
 
   implicit none
 
@@ -928,7 +937,8 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t
 
   real*8  :: lo, hi, t, t_new, f, dx, dxold
   real*8  :: e, p, s, cs2, cv, dpde, dpdr, dedt_tot
-  integer :: it, keyerr
+  integer, intent(out) :: keyerr       ! 667: no convergence (xtemp = t_start)
+  integer :: it
   integer, parameter :: maxit = 200
 
   have_state = .false.
@@ -976,7 +986,8 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,e_offset,rfeps,lo_in,hi_in,t
   write(*,*) '  last T [MeV], residual = ', t, f
   write(*,*) '  bracket [MeV]          = ', lo, hi
   write(*,*) '  abar, zbar, e_offset   = ', abar, zbar, e_offset
-  STOP 'nuc_helm_eos_short: temperature inversion failed'
+  xtemp  = t_start
+  keyerr = 667
 
 end subroutine bracketed_temp
 

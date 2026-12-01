@@ -137,6 +137,7 @@ subroutine M1_conservativeupdate(dts)
         write(6,*) "EOS PROBLEM in M1_conservativeupdate:"
         write(6,*) "timestep number: ",nt
         write(6,"(i4,1P10E15.6)") k,x1(k),rho(k)/rho_gf,temp(k),eps(k)/eps_gf,ye(k)
+        stop "problem in M1_conservativeupdate: eos"
      endif
      endif
 

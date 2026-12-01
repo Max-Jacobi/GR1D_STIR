@@ -183,6 +183,7 @@ subroutine nuc_eos_short(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
   real*8 :: d1,d2,d3,ff(8)
   integer :: keyerrt   ! no initializer: that would imply SAVE (not thread-safe)
 
+  keyerr = 0   ! also for the early returns below
 
   if(xrho.gt.eos_rhomax) then
      stop "nuc_eos: rho > rhomax"
@@ -227,7 +228,11 @@ subroutine nuc_eos_short(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
      !need to find temperature based on xeps
      call findtemp(lr,lt,y,leps,keyerrt,rfeps)
      if(keyerrt.ne.0) then
-        stop "Did not find temperature"
+        ! no state: the caller has to recover or stop (outputs defined, xtemp kept)
+        keyerr = keyerrt
+        xprs = 0.0d0; xent = 0.0d0; xmunu = 0.0d0; xcs2 = 0.0d0
+        xdedt = 0.0d0; xdpderho = 0.0d0; xdpdrhoe = 0.0d0
+        return
      endif
      xtemp = 10.0d0**lt
 
