@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """MESA profile (approx21) -> GR1D .short profile + <out>_compo (aprox13).
 
-usage: python3 mesa2gr1d.py <mesa_profile> <out> [--net30|--net33] [--rmax-factor N] [--match-pressure <helm_check exe>]
+usage: python3 mesa2gr1d.py <mesa_profile> <out> [--net30|--net33] [--areal] [--rmax-factor N] [--match-pressure <helm_check exe>]
+
+--areal: for MESA models in TOV balance (hook form 3 of progenitors/mesa_rerun, x_integer_ctrl(2) = 3) and GR = 1.
+The hook takes MESA's cell volume dm/rho as proper volume, so MESA's r is a volume radius. GR1D's grid is the
+areal radius (radial gauge, X = 1/sqrt(1 - 2m/r), baryon mass = rho X dV). The cells are placed at
+d(r_a^3) = 3 sqrt(1 - 2 G m_g/(r_a c^2)) dV/(4 pi), which keeps the baryon mass of every shell and the TOV balance.
+Without it the star has 5e-4 too many baryons and a TOV residual of -3e-4. Not for Newtonian models or GR = 0.
 
 The star is cut where the mass outside drops below 1e-3 Msun and padded with a
 cold, constant-density He4 ambient medium out to 1.1 N R_cut, so that a grid
@@ -37,6 +43,7 @@ if "--net33" in sys.argv:   # pynucnet_net33 order: net30 plus d, t, he3 (both s
 ZA = dict(n=0, p=1, t=1/3, he3=2/3, fe54=26/54, fe56=26/56, co55=27/55, co56=27/56, co57=27/57, ni58=28/58, n13=7/13,
           f18=.5, ne21=10/21, na22=.5, na23=11/23, al27=13/27, p31=15/31, mn51=25/51)   # Z/A where not 1/2
 
+AREAL = "--areal" in sys.argv
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 nfac = float(sys.argv[sys.argv.index("--rmax-factor") + 1]) if "--rmax-factor" in sys.argv else 20.0
 if "--rmax-factor" in sys.argv:
@@ -55,6 +62,19 @@ d = np.genfromtxt(src, skip_header=5, names=True)[::-1]  # centre first
 m_out = d["mass"] * MSUN
 r_out = 10 ** d["logR"] * RSUN
 dm = d["dq"] * mstar * MSUN
+if AREAL:
+    GG, CC = 6.67408e-8, 2.99792458e10
+    # ponytail: m_g without the mass excess (the hook has it), that changes r/r_a - 1 = 1.5e-4 by a relative 1e-3
+    rhoe, a, b, s0, ra = 10 ** d["logRho"] * (1 + d["energy"] / CC**2), 0.0, 0.0, 1.0, np.zeros(len(d))
+    for k in range(len(d)):     # same integration as gr_factor in run_star_extras.f90
+        dv, s1 = dm[k] / 10 ** d["logRho"][k], s0
+        for _ in range(2):
+            mg = a + rhoe[k] * dv * 0.5 * (s0 + s1)
+            dr3 = b + 3 * dv * (1 - 0.5 * (s0 + s1)) / (4 * np.pi)
+            s1 = np.sqrt(1 - 2 * GG * mg / ((r_out[k]**3 - dr3) ** (1 / 3) * CC**2))
+        a, b, s0, ra[k] = mg, dr3, s1, (r_out[k]**3 - dr3) ** (1 / 3)
+    print(f"areal radius: r/r_a - 1 = {(r_out / ra - 1).max():.2e} at most, {r_out[-1] / ra[-1] - 1:.2e} at the surface")
+    r_out = ra
 r_in = np.r_[0.0, r_out[:-1]]
 r = (0.5 * (r_out**3 + r_in**3)) ** (1 / 3)      # volume centre
 v = 0.5 * (d["velocity"] + np.r_[0.0, d["velocity"][:-1]])
@@ -126,6 +146,9 @@ rr, rh = np.r_[0.0, p[:, 2]], np.r_[p[0, 4], p[:, 4]]
 x = np.linspace(0, 1, 9)[:, None]                 # subsample each interval
 rs, rhs = rr[:-1] + x * np.diff(rr), rh[:-1] + x * np.diff(rh)
 f = 4 * np.pi * rs**2 * rhs
+if AREAL:   # baryon mass as GR1D counts it, rho X dV, X from the Newtonian mass (enough for a 2e-3 check)
+    mn = np.r_[0.0, np.cumsum((0.5 * (f[1:] + f[:-1]) * np.diff(rs, axis=0)).sum(0))]
+    f = f / np.sqrt(1 - 2 * GG * (mn[:-1] + x * np.diff(mn)) / (np.maximum(rs, 1.0) * CC**2))
 mint = np.r_[0.0, np.cumsum((0.5 * (f[1:] + f[:-1]) * np.diff(rs, axis=0)).sum(0))]
 m_star = np.interp(rcut, rr, mint)
 err = m_star / mcut - 1
