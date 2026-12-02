@@ -15,6 +15,9 @@ subroutine reconstruct
 end subroutine reconstruct
 
 subroutine reconstruct_1
+#ifdef HAVE_BURN
+  use composition, only: aion
+#endif
   use GR1D_module
   implicit none
 
@@ -62,6 +65,12 @@ subroutine reconstruct_1
   if (eoskey.eq.3) then
      eps(1:n1) = eps(1:n1) + e_off_cell(1:n1)*eps_gf
      do i=1,n1
+        ! Species are reconstructed with independent limiters, so the interface
+        ! abundances need not sum to 1 and the species fluxes would then not add up
+        ! to the mass flux: sum X drifts (to 1.14 at the NSE/network boundary in
+        ! s13.6), and where ye = sum Z Y it carries ye above the table.  Rescale.
+        if (sum(aion*Yionp(:,i)) .gt. 0.0d0) Yionp(:,i) = Yionp(:,i)/sum(aion*Yionp(:,i))
+        if (sum(aion*Yionm(:,i)) .gt. 0.0d0) Yionm(:,i) = Yionm(:,i)/sum(aion*Yionm(:,i))
         call get_energy_offset(Yionp(:,i), e_off_if)
         epsp(i) = epsp(i) + e_off_if*eps_gf
         call get_energy_offset(Yionm(:,i), e_off_if)
