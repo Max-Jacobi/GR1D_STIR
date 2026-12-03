@@ -157,7 +157,7 @@ subroutine con2prim_1(iminb,imaxb)
                  eeps = (q(i,3)+q(i,1)+op(i)*(1.0d0-ww**2))/(rrho*ww**2)-1.0d0
 
                  keytemp = 0
-                 ! No need to limit EOS variables here
+                 ! ye was limited above (ApplyEOS_limits_zone)
                  call eos_full(i,rrho,temp(i),ye(i),eeps,pp, & 
                       eosdummy,eosdummy,eosdummy,eosdummy,&
                       dpde,dpdrh, &
@@ -332,7 +332,7 @@ subroutine con2prim_1(iminb,imaxb)
                  eeps = (q(i,3)+q(i,1)+op(i)*(1.0d0-ww**2))/(rrho*ww**2)-1.0d0
                  keytemp = 0
                  
-                 ! No need to limit EOS variables here
+                 ! ye was limited above (ApplyEOS_limits_zone)
                  call eos_full(i,rrho,temp(i),ye(i),eeps,pp, & 
                       eosdummy,eosdummy,eosdummy,eosdummy,&
                       dpde,dpdrh, &
@@ -509,6 +509,8 @@ subroutine con2prim_pt(tol,i,success)
         Yion(k,i) = max(q(i,6+k)/q(i,1), 1.0d-50)
      enddo
 #endif
+     ! keep ye in the table before the EOS calls of the iteration below
+     call ApplyEOS_limits_zone(i)
 
      if (activate_turbulence) then
         v_turb(i) = sqrt(q(i,6)/q(i,1))
@@ -541,7 +543,7 @@ subroutine con2prim_pt(tol,i,success)
         
         keytemp = 0
         
-        ! No need to limit EOS variables here
+        ! ye was limited above (ApplyEOS_limits_zone)
         call eos_full(i,rrho,temp(i),ye(i),eeps,pp, & 
              eosdummy,eosdummy,eosdummy,eosdummy,&
              dpde,dpdrh, &
@@ -647,6 +649,8 @@ subroutine con2prim_pt_rot(tol,i,success)
         Yion(k,i) = max(q(i,6+k)/q(i,1), 1.0d-50)
      enddo
 #endif
+     ! keep ye in the table before the EOS calls of the iteration below
+     call ApplyEOS_limits_zone(i)
 
      if (activate_turbulence) then
         v_turb(i) = sqrt(q(i,6)/q(i,1))
@@ -689,7 +693,7 @@ subroutine con2prim_pt_rot(tol,i,success)
         eeps = (q(i,3)+q(i,1)+op(i)*(1.0d0-ww**2))/(rrho*ww**2)-1.0d0
         keytemp = 0
         
-        ! No need to limit EOS variables here
+        ! ye was limited above (ApplyEOS_limits_zone)
         call eos_full(i,rrho,temp(i),ye(i),eeps,pp, & 
              eosdummy,eosdummy,eosdummy,eosdummy,&
              dpde,dpdrh, &
