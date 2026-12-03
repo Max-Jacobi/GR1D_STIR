@@ -43,6 +43,9 @@ subroutine start
 #if HAVE_NUC_EOS
      ! Ott EOS routines: read table
      call readtable(eos_table_name)
+     ! to the code's convention (energy zero with the electron rest mass), in every
+     ! build: the table-only and the composite EOS share one energy zero
+     call rescale_nuc_table
      call get_extrema_EoS_table( EoS_rhomin, EoS_rhomax, &
          EoS_yemin, EoS_yemax, EoS_tempmin, EoS_tempmax )
 
@@ -65,12 +68,6 @@ subroutine start
   ! eps = energy per baryon above eos_amu, per gram of eos_amu. The Helmholtz
   ! table is entered with n_e (ReadHelmTable applies Timmes' N_A times m_u)
   call ReadHelmTable(helm_table_name)
-  if (eoskey.eq.3) then
-     call rescale_nuc_table
-     ! the rescale moved the table's density axis: refresh the limits
-     call get_extrema_EoS_table( EoS_rhomin, EoS_rhomax, &
-         EoS_yemin, EoS_yemax, EoS_tempmin, EoS_tempmax )
-  endif
 #endif
 
   !total zones
@@ -214,7 +211,6 @@ subroutine start
 
 end subroutine start
 
-#ifdef HAVE_BURN
 ! nuc_eos table from its own convention (rho = eos_table_mb n_b, energy from
 ! eos_table_mref, with or without the electron rest mass) to the atomic mass
 ! unit with the electron rest mass included, once after loading.
@@ -248,7 +244,6 @@ subroutine rescale_nuc_table
   alltables(:,:,:,7) = alltables(:,:,:,7)*rs    ! dpdrhoe
   alltables(:,:,:,8) = alltables(:,:,:,8)/rs    ! dpderho
 end subroutine rescale_nuc_table
-#endif
 
 #ifdef HAVE_BURN
 ! net30 and net33 are the networks with free n and p next to the iron group; their

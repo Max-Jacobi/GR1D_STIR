@@ -106,6 +106,9 @@ subroutine input_parser
   if(eoskey.eq.3) then
      call get_string_parameter('eos_table_name',eos_table_name)
      call get_logical_parameter('limit_EoS_table',limit_EoS_table)
+     call get_double_parameter('eos_table_mref',eos_table_mref)
+     call get_logical_parameter('eos_table_has_me',eos_table_has_me)
+     if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
 #ifdef HAVE_BURN
      call get_string_parameter('helm_table_name',helm_table_name)
      call get_logical_parameter('track_free_nucleons',track_free_nucleons)
@@ -115,9 +118,6 @@ subroutine input_parser
           call get_logical_parameter('network_after_bounce',network_after_bounce)
      if(network_after_bounce .and. initial_data.ne.'Collapse') &
           stop "input_parser: network_after_bounce needs Collapse (bounce detection)"
-     call get_double_parameter('eos_table_mref',eos_table_mref)
-     call get_logical_parameter('eos_table_has_me',eos_table_has_me)
-     if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
      if(has_parameter('T_eos_low')) call get_double_parameter('T_eos_low',T_eos_low)
      if(has_parameter('T_eos_high')) call get_double_parameter('T_eos_high',T_eos_high)
      if (T_eos_low .ge. T_eos_high) stop "input_parser: need T_eos_low < T_eos_high"

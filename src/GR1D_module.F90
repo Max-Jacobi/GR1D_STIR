@@ -454,6 +454,15 @@ module GR1D_module
   ! volume integrals of the two [erg/s] and their running time integrals [erg]
   real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
   real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
+  logical :: track_free_nucleons = .true. !append inert n, p, Fe54, Fe56 (those the network lacks), see composition.F90
+  logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
+  ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").
+  ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
+  ! bounce with network_after_bounce) the network composition is only advected.
+  logical :: do_network = .true.
+  logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
+#endif
+  ! (any build with eoskey = 3, with or without HAVE_BURN)
   ! Code convention: rest mass density and eps are per atomic mass unit in the code and in both
   ! EOS: rho = eos_amu n_b, rho (1+eps) = energy density, so eps contains the
   ! atomic mass excesses and can be negative. The
@@ -467,14 +476,6 @@ module GR1D_module
   real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density (CompOSE: 939.56542)
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
-  logical :: track_free_nucleons = .true. !append inert n, p, Fe54, Fe56 (those the network lacks), see composition.F90
-  logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
-  ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").
-  ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
-  ! bounce with network_after_bounce) the network composition is only advected.
-  logical :: do_network = .true.
-  logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
-#endif
 
   ! constants
   real*8,parameter :: pi = 3.14159265358979d0
