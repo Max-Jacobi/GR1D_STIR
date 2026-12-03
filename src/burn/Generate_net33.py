@@ -1,4 +1,5 @@
 # This follows in detail https://pynucastro.github.io/pynucastro/he-burning-example.html
+import os
 import pynucastro as pyna
 
 nuclei = ["n", "p", "d", "t", "he3",
@@ -29,6 +30,17 @@ iron_reaclib = reaclib_lib.linking_nuclei(iron_peak)
 
 weak_lib = pyna.TabularLibrary()
 iron_weak_lib = weak_lib.linking_nuclei(iron_peak)
+
+# n <-> p on a fine grid (np_fine/, 0.1 dex in rho Ye and 0.05 dex in T). On the FFN grid of the pynucastro
+# tables the bilinear interpolation of the log rate is 20 to 45% off between the grid points and gives the
+# wrong sign of dYe/dt in hot dissociated matter. The fine tables are phase-space integrals with constant ft,
+# which reproduce the pynucastro tables on their own grid points to 0.004 dex for T >= 5 GK.
+np_fine = os.path.join(os.path.dirname(os.path.abspath(__file__)), "np_fine")
+for r in iron_weak_lib.get_rates():
+    if {str(n) for n in r.reactants + r.products} == {"n", "p"}:
+        iron_weak_lib.remove_rate(r)
+iron_weak_lib += pyna.Library(rates=[pyna.rates.TabularWeakRate(rfile=os.path.join(np_fine, f))
+                                     for f in ("ye-n-p_betadecay.dat", "ye-p-n_electroncapture.dat")])
 
 all_lib = core_lib + iron_reaclib + iron_weak_lib
 
