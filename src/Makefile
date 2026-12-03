@@ -133,6 +133,8 @@ burn/pynucnet/fortran_interface.f90 burn/pynucnet/wrapper.cpp:
 	@echo "*** Generate it with:  cd src/burn && python3 Generate_aprox13.py"
 	@echo "*** (needs pynucastro: pip install --user pynucastro), or copy src/burn/pynucnet/"
 	@echo "*** from a machine where it was generated."
+	@echo "*** For aprox13 (the default) the tracked copy works:"
+	@echo "***     cp -r src/burn/pynucnet_aprox13 src/burn/pynucnet"
 	@false
 
 # pynucastro-generated interface (lowercase .f90 -> no cpp); produces pynet.mod
