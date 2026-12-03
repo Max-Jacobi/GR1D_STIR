@@ -451,9 +451,10 @@ module GR1D_module
   real*8 :: burn_dt_frac = 0.05d0
   real*8,allocatable,save :: enuc_burn(:)    ! nuclear energy generation [erg/g/s], last step
   real*8,allocatable,save :: enu_thermal(:)  ! thermal neutrino loss [erg/g/s], last step
-  ! volume integrals of the two [erg/s] and their running time integrals [erg]
-  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
-  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
+  real*8,allocatable,save :: enu_weak(:)     ! neutrino loss of the network's weak rates [erg/g/s], last step
+  ! volume integrals of the three [erg/s] and their running time integrals [erg]
+  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0, lum_nu_weak = 0.0d0
+  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0, energy_nu_weak = 0.0d0
   logical :: track_free_nucleons = .true. !append inert n, p, Fe54, Fe56 (those the network lacks), see composition.F90
   logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
   ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").

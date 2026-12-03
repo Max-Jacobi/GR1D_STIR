@@ -60,9 +60,9 @@ subroutine start
   ! track_free_nucleons) BEFORE allocate_vars (sizes Yion) and nse_init
   call composition_init(track_free_nucleons)
   call nse_init
-  ! Networks with weak rates (net30, net33) change sum Z_i Y_i and emit neutrinos.
-  ! Their energy loss is not taken from eps yet, so refuse them.
-  call stop_if_weak_network
+  ! Networks with weak rates (net30, net33) change sum Z_i Y_i and emit neutrinos;
+  ! the loss is taken from eps in Step (enu_weak)
+  call report_weak_network
   ! load the Helmholtz EOS table once (used by the composite EOS in the burn regime)
   ! both EOS on the atomic mass unit (see GR1D_module): rho = eos_amu n_b,
   ! eps = energy per baryon above eos_amu, per gram of eos_amu. The Helmholtz
@@ -246,12 +246,20 @@ subroutine rescale_nuc_table
 end subroutine rescale_nuc_table
 
 #ifdef HAVE_BURN
-! net30 and net33 are the networks with free n and p next to the iron group; their
-! n <-> p and Co56 weak rates need the neutrino loss (enu_weak) in eps.
-subroutine stop_if_weak_network
-  use composition, only: nspec_net, aion, zion
+! net30 and net33 have weak rates (n <-> p, Ni56 <-> Co56 <-> Fe56).  Their neutrinos
+! leave the zone: Step takes the loss from eps (enu_weak).  ye follows the
+! composition where the table has no weight (w = 0).  With eos_switch = "rho" the
+! network also runs in the density window, where the hydro ye owns the leptons
+! (M1): there the network's weak rates change sum Z_i Y_i but not ye.
+subroutine report_weak_network
+  use burn, only: network_has_weak
+  use GR1D_module, only: eos_switch
   implicit none
-  if (any(nint(aion(1:nspec_net)).eq.56 .and. nint(zion(1:nspec_net)).eq.27)) &
-       stop "network with weak rates (Co56): weak neutrino losses are not implemented"
-end subroutine stop_if_weak_network
+  if (.not. network_has_weak) return
+  write(*,*) "Network with weak rates: their neutrino losses are taken from eps (enu_weak)."
+  if (eos_switch .eq. 'rho') then
+     write(*,*) "WARNING: eos_switch = 'rho': in rho_eos_low < rho < rho_eos_high the weak"
+     write(*,*) "         rates change sum Z*Y, but ye stays the hydro ye (M1 captures)."
+  endif
+end subroutine report_weak_network
 #endif

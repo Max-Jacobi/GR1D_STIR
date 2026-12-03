@@ -433,6 +433,7 @@ subroutine output_all_HDF5(modeflag)
      ! rates of the last step [erg/g/s]
      call hdf5_append_burn_1d("enuc_burn", enuc_burn, n1)
      call hdf5_append_burn_1d("enu_thermal", enu_thermal, n1)
+     call hdf5_append_burn_1d("enu_weak", enu_weak, n1)
      call hdf5_close_burn_file()
 #endif
 
@@ -678,11 +679,13 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_scalar("M_out", diag_mass_out)
      call hdf5_append_scalar("E_kin_out", diag_ekin_out)
 #ifdef HAVE_BURN
-     ! nuclear power and thermal neutrino luminosity [erg/s], time integrals [erg]
+     ! nuclear power, thermal and weak neutrino luminosities [erg/s], time integrals [erg]
      call hdf5_append_scalar("lum_nuc", lum_nuc)
      call hdf5_append_scalar("lum_nu_thermal", lum_nu_thermal)
+     call hdf5_append_scalar("lum_nu_weak", lum_nu_weak)
      call hdf5_append_scalar("energy_nuc", energy_nuc)
      call hdf5_append_scalar("energy_nu_thermal", energy_nu_thermal)
+     call hdf5_append_scalar("energy_nu_weak", energy_nu_weak)
 #endif
      
      if(GR) then

@@ -6,7 +6,9 @@
 ! Energy: integrated via trapezoidal rule using ener_gener_f output.
 ! Integrator: single backward-Euler step with Newton-Raphson; LAPACK dgesv solves
 !             the linear system at each Newton iteration.
-! Ye: this network has only strong/EM rates so Ye is conserved; we assert it.
+! Ye: aprox13 has only strong/EM rates, so Ye is conserved.  net30/net33 also have
+!     tabulated weak rates (n <-> p, Ni56 <-> Co56 <-> Fe56): Ye changes and the
+!     neutrinos carry energy away (network_has_weak, burn_substep's e_nu).
 
 module burn
 
@@ -17,6 +19,12 @@ module burn
   private
 
   public :: burn_init, burn_rhs, burn_state, burn_newton, burn_substep
+  public :: network_has_weak
+
+  ! .true. if the network has weak rates (set in burn_init from its species:
+  ! free neutrons or Co56, as in net30/net33); only then burn_substep evaluates
+  ! the neutrino loss
+  logical, save :: network_has_weak = .false.
 
   integer,  parameter :: max_newton = 50
   real(8),  parameter :: newton_tol = 1.0d-10
@@ -34,6 +42,8 @@ contains
   ! ---------------------------------------------------------------------------
   subroutine burn_init()
     call network_init()
+    network_has_weak = any(nint(aion).eq.1 .and. nint(zion).eq.0) .or. &
+                       any(nint(aion).eq.56 .and. nint(zion).eq.27)
   end subroutine burn_init
 
   ! ---------------------------------------------------------------------------
@@ -98,17 +108,24 @@ contains
   !   nsub      : number of accepted substeps
   !   converged : .false. only if the substep fell below substep_hmin*dt or
   !               max_substeps attempts were used; Y then holds the state reached.
-  subroutine burn_substep(rho, T, Y, dt, converged, nsub)
+  !   e_nu      : energy carried away by the neutrinos of the weak rates over dt
+  !               [erg/g, >= 0]; 0 unless network_has_weak.  Backward Euler like the
+  !               composition: the loss rate at the end of each accepted substep.
+  !               The burn energy (the change of the mass-excess offset) contains
+  !               the full Q value, so the caller takes e_nu out of eps.
+  subroutine burn_substep(rho, T, Y, dt, converged, nsub, e_nu)
     real(8), intent(in)    :: rho, T, dt
     real(8), intent(inout) :: Y(nspec)
     logical, intent(out)   :: converged
     integer, intent(out)   :: nsub
+    real(8), intent(out)   :: e_nu
 
-    real(8) :: Ynew(nspec), tdone, h, change
+    real(8) :: Ynew(nspec), tdone, h, change, f(nspec), enu_weak
     integer :: ntry
     logical :: ok
 
     converged = .false.
+    e_nu  = 0.0d0
     nsub  = 0
     tdone = 0.0d0
     h     = dt
@@ -120,6 +137,13 @@ contains
       if (ok) change = maxval(abs(Ynew - Y)*aion / max(Y*aion, substep_xfloor))
       if (ok .and. change <= substep_tol) then
         Y     = Ynew
+        if (network_has_weak) then
+          ! enu_weak is the (negative) neutrino term of the energy generation
+          ! [erg/g/s]; the tabulated gamma part is zero for these rates
+          f = 0.0d0; enu_weak = 0.0d0
+          call rhs_f(rho, T, Y*aion, f, enu_weak)
+          e_nu = e_nu - enu_weak*h
+        end if
         tdone = tdone + h
         nsub  = nsub + 1
         if (tdone >= dt*(1.0d0 - 1.0d-14)) then

@@ -730,7 +730,8 @@ not neutrino physics. The location of the push depends on the blend window, cons
 ### 8.6 Not tested
 
 - PISN physics (no He100 profile here); `sneut5` checked at one point only.
-- net30 and net33: refused at startup until their weak neutrino losses are subtracted from eps (D4).
+- net30 and net33 beyond 300 steps of s13.6 (8.8). With the "rho" switch, their weak rates change sum Z*Y in
+  the density window while `ye` stays the hydro `ye`.
 - Newtonian and rotating runs; the composite EOS error paths.
 - Total energy and lepton number through the collapse, including the neutrinos.
 - Hydrogen in the fill (the density cut removes the envelope in s13.6).
@@ -772,4 +773,33 @@ Building a fresh checkout (the network is generated and not in git under `src/bu
 
 Parameter files need `eos_table_mref` and `eos_table_has_me` for `eoskey = 3` in every build. Restart
 files written by `burn` are refused (energy convention).
+
+### 8.8 Weak-rate networks (net30, net33)
+
+They were refused at startup because the energy their weak rates give to neutrinos stayed in the gas: the
+burn energy is the change of the mass-excess offset, which contains the whole Q value. Now
+`burn_substep` returns that energy, `e_nu` [erg/g], from the network's `enu_weak` at the end of each
+accepted substep (backward Euler, like the composition), and Step takes it out of `eps`. It is written as
+`enu_weak` (burn output, restart), `lum_nu_weak` and `energy_nu_weak` (scalars), and enters the
+`burn_dt_frac` limiter. These neutrinos are not transported (no M1 source). All weak rates of the two
+networks are tabulated (n <-> p, Ni56 <-> Co56 <-> Fe56), and their gamma-heating columns are zero, so
+`enu_weak` is the whole neutrino loss. Networks without free neutrons or Co56 (aprox13) skip the
+evaluation.
+
+`ye` follows the composition where the table weight is 0 (always, for the network zones of the "T"
+switch). With the "rho" switch the network also runs in the density window, where the hydro `ye` and M1
+own the leptons; the startup prints a warning.
+
+Checks (300 steps of s13.6; a 33-species composition file built from the 13-species one, the rest filled
+by `map_profile`):
+- aprox13: every dataset bitwise identical to the previous commit (new datasets only). Table-only:
+  unchanged.
+- net33: 1 vs 4 threads bitwise identical. The loss sits in the hot (4.7-4.9e9 K) Si-shell zones with
+  Ni56 and free protons, up to 2.5e14 erg/g/s (Ni56 and p electron captures). For the hottest zone the
+  sum over the six tables, evaluated independently, gives the code's value to all printed digits.
+- Restart at step 300 vs uninterrupted run to 400: `Yion` within 7e-8, `energy_nu_weak` within 5e-15.
+  Restart files without the new datasets load (losses restart from 0).
+- `lum_nu_weak` = 1.6e46 erg/s against `lum_nuc` = 1.4e50 erg/s. net33 starts with an endothermic burn
+  transient (-1.8e48 erg in 0.14 ms): the aprox13 progenitor composition relaxing in the larger network,
+  not the weak rates. A progenitor composition computed with net33 would avoid it.
 

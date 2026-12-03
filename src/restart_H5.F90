@@ -748,6 +748,13 @@ subroutine restart_output_h5
   call h5dclose_f(dset_id, error)
   call h5sclose_f(dspace_id, error)
   cerror = cerror + error
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "energy_nu_weak", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_weak, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
 
   dims1(1) = n1
   call h5screate_simple_f(rank, dims1, dspace_id, error)
@@ -762,6 +769,13 @@ subroutine restart_output_h5
   call h5dcreate_f(file_id, "enu_thermal", H5T_NATIVE_DOUBLE, dspace_id,&
        & dset_id, error)
   call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
+  call h5dclose_f(dset_id, error)
+  call h5sclose_f(dspace_id, error)
+  cerror = cerror + error
+  call h5screate_simple_f(rank, dims1, dspace_id, error)
+  call h5dcreate_f(file_id, "enu_weak", H5T_NATIVE_DOUBLE, dspace_id,&
+       & dset_id, error)
+  call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, enu_weak, dims1, error)
   call h5dclose_f(dset_id, error)
   call h5sclose_f(dspace_id, error)
   cerror = cerror + error
@@ -1404,6 +1418,14 @@ subroutine restart_init_h5
   call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_thermal, dims1, error)
   call h5dclose_f(dset_id,error)
   cerror = cerror + error
+  ! weak neutrino losses: not in files written before they were added (then 0)
+  call h5lexists_f(file_id, "energy_nu_weak", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "energy_nu_weak", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, energy_nu_weak, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+  endif
 
   dims1(1) = n1
   call h5dopen_f(file_id, "enuc_burn", dset_id, error)
@@ -1415,6 +1437,13 @@ subroutine restart_init_h5
   call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enu_thermal, dims1, error)
   call h5dclose_f(dset_id,error)
   cerror = cerror + error
+  call h5lexists_f(file_id, "enu_weak", have_dset, error)
+  if (have_dset) then
+     call h5dopen_f(file_id, "enu_weak", dset_id, error)
+     call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, enu_weak, dims1, error)
+     call h5dclose_f(dset_id,error)
+     cerror = cerror + error
+  endif
 
   ! composition, checked against the species of this run
   call h5dopen_f(file_id, "Yion", dset_id, error)

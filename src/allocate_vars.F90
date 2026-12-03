@@ -141,6 +141,7 @@ subroutine allocate_vars
   allocate(Yionm(nspec,n1))
   allocate(enuc_burn(n1))
   allocate(enu_thermal(n1))
+  allocate(enu_weak(n1))
 #endif
 
 ! #############################################

@@ -84,7 +84,7 @@ subroutine SetTimeStep
      endif
   enddo
 
-  ! burn limiter: nuclear heating minus thermal neutrino cooling (rates of
+  ! burn limiter: nuclear heating minus thermal and weak neutrino cooling (rates of
   ! the previous step) may change the thermal energy, eps without the
   ! mass-excess offset, by at most burn_dt_frac per step.  dt may drop at
   ! once; growth stays limited to 5% per step below.
@@ -92,7 +92,7 @@ subroutine SetTimeStep
 #ifdef HAVE_BURN
   if (burn_dt_frac.gt.0.0d0 .and. eoskey.eq.3) then
      do i=ghosts1+1, n1-ghosts1
-        edot = abs(enuc_burn(i) - enu_thermal(i))
+        edot = abs(enuc_burn(i) - enu_thermal(i) - enu_weak(i))
         if (edot.gt.0.0d0) then
            call get_energy_offset(Yion(:,i), e_off)
            eps_th = eps(i)/eps_gf - e_off

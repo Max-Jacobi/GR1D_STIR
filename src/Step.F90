@@ -26,7 +26,7 @@ subroutine Step(dts)
   
   logical nan,inf,burn_converged,nse_regime
 #ifdef HAVE_BURN
-  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar, w_tab, dwdt
+  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, e_nu, eps_th, snu, abar, zbar, w_tab, dwdt
   integer nse_ierr, nsub, it_nse
   real*8 tn_a, tn_b, g_a, g_b, tn_new, g_new, tn_e
   ! T >= T_eos_high: re-solve NSE only when |ye - sum Z_i Y_i| exceeds this
@@ -433,9 +433,10 @@ subroutine Step(dts)
   ! state): threaded.  timer_nse sums the time of all threads.
   enuc_burn(:) = 0.0d0
   enu_thermal(:) = 0.0d0
+  enu_weak(:) = 0.0d0
   !$omp parallel do schedule(dynamic,4) reduction(+:timer_nse) &
   !$omp private(T_kelvin,nse_regime,nse_ierr,burn_converged,t2,t3,dtau_s,e_off_old, &
-  !$omp e_off_new,eps_th,snu,abar,zbar,w_tab,dwdt,nsub,it_nse,tn_a,tn_b,g_a,g_b, &
+  !$omp e_off_new,e_nu,eps_th,snu,abar,zbar,w_tab,dwdt,nsub,it_nse,tn_a,tn_b,g_a,g_b, &
   !$omp tn_new,g_new,tn_e,keyerr,keytemp,eosdummy)
   do i=ghosts1+1,n1-ghosts1
      T_kelvin = temp(i)*temp_mev_to_kelvin
@@ -519,9 +520,9 @@ subroutine Step(dts)
         ! network regime: evolve the composition.  The burn does NOT touch
         ! eps: eps already contains the composition's mass-excess energy (the
         ! e_offset convention), so the rest-mass release shows up automatically
-        ! as a lower offset -> higher thermal energy at fixed eps.  (An energy
-        ! term would only belong in eps as a LOSS if the network had weak rates
-        ! emitting neutrinos; this one has none.)
+        ! as a lower offset -> higher thermal energy at fixed eps.  The one loss:
+        ! with weak rates (net30, net33) the neutrinos carry part of that Q value
+        ! away, e_nu, which is taken out of eps below.
         ! Only the network species (slots 1..nspec_net) are advanced; any appended
         ! free nucleons (n,p) are passive.
         call composite_weight(rho(i)/rho_gf, temp(i), w_tab, dwdt)   ! before the burn
@@ -532,9 +533,10 @@ subroutine Step(dts)
         if (GR) dtau_s = alp(i)*dtau_s
 
         call get_energy_offset(Yion(:,i), e_off_old)
+        e_nu = 0.0d0
         if (do_network .and. (bounce .or. .not.network_after_bounce)) then
         call burn_substep(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                          dtau_s, burn_converged, nsub)
+                          dtau_s, burn_converged, nsub, e_nu)
         if (.not. burn_converged) then
            write(*,*) "burn not converged! zone, nt, substeps:", i, nt, nsub
            write(*,*) "rho [g/cc], T [K], dt [s]:", rho(i) / rho_gf, T_kelvin, dtau_s
@@ -546,6 +548,14 @@ subroutine Step(dts)
         ! the thermal energy the EOS will find at fixed eps [erg/g/s]
         call get_energy_offset(Yion(:,i), e_off_new)
         enuc_burn(i) = (e_off_old - e_off_new)/dtau_s
+
+        ! neutrinos of the weak rates leave the zone (no M1 source: they are not
+        ! transported; with eos_switch = "rho" the window zones also have M1's
+        ! own captures, from the table side only, weighted by w)
+        if (e_nu .gt. 0.0d0) then
+           enu_weak(i) = e_nu/dtau_s
+           eps(i) = eps(i) - e_nu*eps_gf
+        endif
 
         ! thermal neutrino losses, operator-split sink on eps; pure Helmholtz
         ! zones only (w = 0: M1 is off there).  Never more than 10% of the thermal energy per step
@@ -588,12 +598,15 @@ subroutine Step(dts)
   ! redshift to infinity; add alp factors if this is ever used in strong gravity
   lum_nuc = 0.0d0
   lum_nu_thermal = 0.0d0
+  lum_nu_weak = 0.0d0
   do i=ghosts1+1,n1-ghosts1
      lum_nuc = lum_nuc + enuc_burn(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
      lum_nu_thermal = lum_nu_thermal + enu_thermal(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
+     lum_nu_weak = lum_nu_weak + enu_weak(i)*X(i)*W(i)*rho(i)*volume(i)/mass_gf
   enddo
   energy_nuc = energy_nuc + lum_nuc*dts/time_gf
   energy_nu_thermal = energy_nu_thermal + lum_nu_thermal*dts/time_gf
+  energy_nu_weak = energy_nu_weak + lum_nu_weak*dts/time_gf
   ! M1 snapshots q (qold = q) and ends with con2prim, which would restore the
   ! pre-burn Yion and eps.  Put the burned state into q first.
   if (do_M1) call prim2con
