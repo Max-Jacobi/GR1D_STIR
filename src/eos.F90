@@ -737,7 +737,8 @@ end subroutine atmos_eos
 !   keytemp=1 : T known  -> state at T
 !   keytemp=0 : eps known -> T from composite_temp (nuclear-EOS solution first,
 !               stellar EOS only when necessary), then the state at that T
-! xmunu is returned as 0.
+! xmunu is the table's neutrino chemical potential where the table has weight
+! (w > 0), and 0 where the stellar EOS is alone.
 ! ===========================================================================
 subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
      xdpderho,xdpdrhoe,xmunu,keytemp,keyerr,rfeps)
@@ -755,11 +756,11 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
   integer, intent(out)   :: keyerr
 
   real*8 :: Y(nspec), abar, zbar, ychg, ds_ion, e_offset, e, dedt_tot
-  real*8 :: st(8)
+  real*8 :: st(9)
   logical :: have_state
 
   keyerr = 0
-  xmunu  = 0.0d0
+  xmunu  = 0.0d0   ! also on the error returns
 
   if (keytemp .eq. 2) then
      STOP 'entropy inversion not implemented for Helmholtz; use nuc_eos only'
@@ -793,10 +794,10 @@ subroutine nuc_helm_eos_short(i,xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt, &
      ! the inversion already evaluated the composite state at xtemp: the same
      ! values composite_state would return (see composite_temp)
      e = st(1); xprs = st(2); xent = st(3); xcs2 = st(4)
-     xdedt = st(5); xdpderho = st(6); xdpdrhoe = st(7)
+     xdedt = st(5); xdpderho = st(6); xdpdrhoe = st(7); xmunu = st(9)
   else
      call composite_state(xrho,xtemp,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, &
-          e,xprs,xent,xcs2,xdedt,xdpderho,xdpdrhoe,dedt_tot,keyerr)
+          e,xprs,xent,xcs2,xdedt,xdpderho,xdpdrhoe,dedt_tot,xmunu,keyerr)
   end if
 
   if (keytemp .eq. 1) xenr = e
@@ -817,7 +818,7 @@ end subroutine nuc_helm_eos_short
 ! depends only on (rho, eps, Ye, X) and not on the incoming temperature.
 ! have_state = .true. when the solve already evaluated the composite state at
 ! the returned xtemp exactly as composite_state would (st = e, p, ent, cs2,
-! dedt, dpderho, dpdrhoe, dedt_tot), so the caller need not evaluate it again.
+! dedt, dpderho, dpdrhoe, dedt_tot, munu), so the caller need not evaluate it again.
 ! ---------------------------------------------------------------------------
 subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,xtemp, &
      have_state,st,keyerr)
@@ -831,7 +832,7 @@ subroutine composite_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,x
   real*8,  intent(in)    :: xrho, xye, xenr, abar, zbar, ychg, ds_ion, e_offset, rfeps
   real*8,  intent(inout) :: xtemp
   logical, intent(out)   :: have_state
-  real*8,  intent(out)   :: st(8)
+  real*8,  intent(out)   :: st(9)
   integer, intent(out)   :: keyerr        ! 667: inversion failed, xtemp unchanged
 
   real*8  :: t_lo, t_hi, t_floor, t_top, t_cold, t, e_hi, e_lo, e
@@ -919,7 +920,7 @@ contains
   ! state from a keytemp=0 nuc_eos_short call (its energy is the target)
   subroutine set_state(ee,pp,ss,cc,dd,de,dr)
     real*8, intent(in) :: ee,pp,ss,cc,dd,de,dr
-    st = (/ ee, pp, ss, cc, dd, de, dr, dd /)
+    st = (/ ee, pp, ss, cc, dd, de, dr, dd, munu /)
     have_state = .true.
   end subroutine set_state
 
@@ -941,10 +942,10 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,l
   real*8,  intent(in)  :: lo_in, hi_in, t_start
   real*8,  intent(out) :: xtemp
   logical, intent(out) :: have_state   ! st = composite_state at xtemp
-  real*8,  intent(out) :: st(8)
+  real*8,  intent(out) :: st(9)
 
   real*8  :: lo, hi, t, t_new, f, dx, dxold
-  real*8  :: e, p, s, cs2, cv, dpde, dpdr, dedt_tot
+  real*8  :: e, p, s, cs2, cv, dpde, dpdr, dedt_tot, munu
   integer, intent(out) :: keyerr       ! 667: no convergence (xtemp = t_start)
   integer :: it
   integer, parameter :: maxit = 200
@@ -958,13 +959,13 @@ subroutine bracketed_temp(i,xrho,xye,xenr,abar,zbar,ychg,ds_ion,e_offset,rfeps,l
 
   do it = 1, maxit
      call composite_state(xrho,t,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, &
-          e,p,s,cs2,cv,dpde,dpdr,dedt_tot,keyerr)
+          e,p,s,cs2,cv,dpde,dpdr,dedt_tot,munu,keyerr)
      f = e - xenr
      ! relative to the thermal energy: the composition offset (~1e17-1e18 erg/g) can
      ! be far larger, and T only follows from what is left
      if (abs(f) .le. max(rfeps*abs(xenr-e_offset), 8.0d0*spacing(abs(e)))) then
         xtemp = t
-        st = (/ e, p, s, cs2, cv, dpde, dpdr, dedt_tot /)
+        st = (/ e, p, s, cs2, cv, dpde, dpdr, dedt_tot, munu /)
         have_state = .true.
         return
      end if
@@ -1017,7 +1018,7 @@ end subroutine bracketed_temp
 ! full derivative of the composite energy used by composite_temp.
 ! ---------------------------------------------------------------------------
 subroutine composite_state(xrho,t_mev,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, &
-     e,p,ent,cs2,dedt,dpderho,dpdrhoe,dedt_tot,keyerr)
+     e,p,ent,cs2,dedt,dpderho,dpdrhoe,dedt_tot,munu,keyerr)
 
   use GR1D_module, only: temp_mev_to_kelvin, eos_switch, eos_blend_mode, &
        rho_eos_low, rho_eos_high, mev_to_erg, amu_cgs
@@ -1026,6 +1027,7 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, 
 
   real*8,  intent(in)  :: xrho, t_mev, xye, abar, zbar, ychg, ds_ion, e_offset, rfeps
   real*8,  intent(out) :: e, p, ent, cs2, dedt, dpderho, dpdrhoe, dedt_tot
+  real*8,  intent(out) :: munu   ! the table's mu_nu where w > 0, else 0 [MeV]
   integer, intent(out) :: keyerr
 
   real*8 :: w, dwdt, tk, t_n, e_n, p_n, ent_n, cs2_n, dedt_n, dpde_n, dpdr_n, munu_n
@@ -1033,6 +1035,7 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, 
   real*8 :: xw, lw, wl, wll, sfac, df, dp, pT_n, pT_h, er_n, er_h, pr_n, pr_h, pT, pr, er
 
   keyerr = 0
+  munu = 0.0d0
   tk = t_mev * temp_mev_to_kelvin
   t_nuc_min = 1.0001d0*eos_tempmin
 
@@ -1045,6 +1048,7 @@ subroutine composite_state(xrho,t_mev,xye,abar,zbar,ychg,ds_ion,e_offset,rfeps, 
      t_n = max(t_mev, t_nuc_min)
      call nuc_eos_short(xrho,t_n,xye,e_n,p_n,ent_n,cs2_n,dedt_n, &
           dpde_n,dpdr_n,munu_n,1,keyerr,rfeps)
+     munu = munu_n
      if (t_mev .lt. t_nuc_min) dedt_n = 0.0d0
   end if
   if (w .lt. 1.0d0) then
