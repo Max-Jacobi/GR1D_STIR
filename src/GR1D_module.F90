@@ -197,6 +197,11 @@ module GR1D_module
   real*8,allocatable,save :: diff_term_eps(:)
   real*8,allocatable,save :: diff_term_ye(:)
   real*8,allocatable,save :: diff_term_K(:)
+  ! turbulent diffusion coefficients D = alpha_X * v_turb * Lambda_mix (Couch et al. 2020
+  ! eqs. 29-31), at the outer interface of each cell, code units
+  real*8,allocatable,save :: D_turb_eps(:)
+  real*8,allocatable,save :: D_turb_ye(:)
+  real*8,allocatable,save :: D_turb_K(:)
 
   real*8,allocatable,save :: turb_source(:,:)
   real*8,allocatable,save :: lambda_mlt(:), shear(:), diss(:), buoy(:)

@@ -63,7 +63,7 @@ subroutine output_all_HDF5(modeflag)
   real*8 eosdummy(14)
 
 #ifdef HAVE_BURN
-  real*8 abar_buf(n1),zbar_buf(n1),regime_buf(n1)
+  real*8 abar_buf(n1),zbar_buf(n1),regime_buf(n1),eoff_buf(n1)
   real*8 ysum,w_tab,dwdt
 #endif
   real*8 temp_stop
@@ -140,6 +140,10 @@ subroutine output_all_HDF5(modeflag)
           call hdf5_append_grid_data_1d("hydro", "buoyancy_turb_eps", buoy(1:n1)*time_gf/eps_gf, n1)
           call hdf5_append_grid_data_1d("hydro", "shear_turb_eps", shear(1:n1)*time_gf/eps_gf, n1)
           call hdf5_append_grid_data_1d("hydro", "Lambda_MLT", lambda_mlt(1:n1)/length_gf, n1)
+          ! turbulent diffusion coefficients [cm^2/s], at the outer cell interfaces
+          call hdf5_append_grid_data_1d("hydro", "D_turb_eps", D_turb_eps(1:n1)*time_gf/length_gf**2, n1)
+          call hdf5_append_grid_data_1d("hydro", "D_turb_ye", D_turb_ye(1:n1)*time_gf/length_gf**2, n1)
+          call hdf5_append_grid_data_1d("hydro", "D_turb_K", D_turb_K(1:n1)*time_gf/length_gf**2, n1)
         endif
      endif   
 
@@ -410,10 +414,14 @@ subroutine output_all_HDF5(modeflag)
         if (ysum .gt. 0.0d0) then
            abar_buf(i) = sum(aion(:)*Yion(:,i))/ysum
            zbar_buf(i) = sum(zion(:)*Yion(:,i))/ysum
+           ! rest-mass (mass-excess) energy of the composition [erg/g]: the
+           ! "minus binding energy" in eps; enuc_burn is its decrease per second
+           call get_energy_offset(Yion(:,i), eoff_buf(i))
         else
            ! ghost/atmosphere zones may carry no composition
            abar_buf(i) = 0.0d0
            zbar_buf(i) = 0.0d0
+           eoff_buf(i) = 0.0d0
         endif
         ! per-zone regime from the EOS blend weight (T or rho switch):
         ! 0 = pure nuc_eos, 1 = blend window, 2 = Helmholtz + network
@@ -430,6 +438,7 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_burn_1d("abar", abar_buf, n1)
      call hdf5_append_burn_1d("zbar", zbar_buf, n1)
      call hdf5_append_burn_1d("burn_regime", regime_buf, n1)
+     call hdf5_append_burn_1d("e_offset", eoff_buf, n1)
      ! rates of the last step [erg/g/s]
      call hdf5_append_burn_1d("enuc_burn", enuc_burn, n1)
      call hdf5_append_burn_1d("enu_thermal", enu_thermal, n1)

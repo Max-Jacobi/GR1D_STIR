@@ -90,6 +90,13 @@ subroutine output_all(modeflag)
         if (.not. small_output) call output_single(shear*time_gf/eps_gf,filename)     
         filename = trim(adjustl(outdir))//"/Lambda_MLT.xg"
         if (.not. small_output) call output_single(lambda_mlt/length_gf,filename)     
+        ! turbulent diffusion coefficients [cm^2/s], at the outer cell interfaces
+        filename = trim(adjustl(outdir))//"/D_turb_eps.xg"
+        if (.not. small_output) call output_single(D_turb_eps*time_gf/length_gf**2,filename)
+        filename = trim(adjustl(outdir))//"/D_turb_ye.xg"
+        if (.not. small_output) call output_single(D_turb_ye*time_gf/length_gf**2,filename)
+        filename = trim(adjustl(outdir))//"/D_turb_K.xg"
+        if (.not. small_output) call output_single(D_turb_K*time_gf/length_gf**2,filename)
      endif
 	 
      filename = trim(adjustl(outdir))//"/rho.xg"

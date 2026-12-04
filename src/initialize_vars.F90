@@ -186,6 +186,9 @@ subroutine initialize_arrays
      diff_term_eps(:) = 0.0d0
      diff_term_ye(:) = 0.0d0
      diff_term_K(:) = 0.0d0        
+     D_turb_eps(:) = 0.0d0
+     D_turb_ye(:) = 0.0d0
+     D_turb_K(:) = 0.0d0
      turb_source(:,:) = 0.0d0
      lambda_mlt(:) = 0.0d0
      shear(:) = 0.0d0
