@@ -27,7 +27,7 @@ subroutine Step(dts)
   
   logical nan,inf,burn_converged
 #ifdef HAVE_BURN
-  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar
+  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar, w_table
   integer nse_ierr, nsub, it_nse
   real*8 tn_a, tn_b, g_a, g_b, tn_new, g_new, tn_e
 #endif
@@ -455,6 +455,29 @@ subroutine Step(dts)
           write(*,*) "nse_solve not converged at zone", i
           write(*,*) rho(i) / rho_gf, T_kelvin, ye(i)
           stop "Aborting!"
+        endif
+        ! Thermal neutrino losses of the Helmholtz share of the zone. The transport acts on the table
+        ! share w only (M1_updateeas), so without this the window loses the share 1 - w of its cooling.
+        if (do_thermal_nu .and. atmo(i) .eq. 0) then
+           call blend_weight(T_kelvin, rho(i)/rho_gf, w_table)
+           dtau_s = dts/time_gf
+           if (GR) dtau_s = alp(i)*dtau_s
+           abar = 1.0d0/sum(Yion(:,i))
+           zbar = abar*sum(zion*Yion(:,i))
+           call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
+           call get_energy_offset(Yion(:,i), e_off_new)
+           eps_th = eps(i)/eps_gf - e_off_new
+           enu_thermal(i) = (1.0d0 - w_table)*max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
+           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
+           keyerr = 0
+           keytemp = 0
+           call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+           if (keyerr .ne. 0) stop "EOS problem after the thermal neutrino losses in the blend window"
         endif
      else if (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. T_kelvin .ge. nse_T_min) then
         ! NSE composition at the hydro ye instead of the network. eps is fixed, so T
