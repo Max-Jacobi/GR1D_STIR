@@ -80,6 +80,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   logical :: nothappenyet1,nothappenyet2,stillneedconvergence
   logical :: problem_fixing,trouble_brewing,changedtwice
   integer :: fixlev(number_groups)   ! repairs applied to each energy group in this zone
+  logical, save :: first_empty = .true.
   integer :: problem_zone
   integer :: myloc(1)
   real*8 :: maxRF
@@ -1271,8 +1272,16 @@ subroutine M1_implicitstep(dts,implicit_factor)
            q_M1(k,i,j,2) = NLsolve_x(j+number_groups)
 
            if (q_M1(k,i,j,1).le.0.0d0) then
-              write(*,*) k,i,j,nt
-              stop "do_implicit_step: new en RHS is < 0.0"
+              if (q_M1_old(k,i,j,1).lt.1.0d-60) then
+                 ! empty group far from the source (1d-60 is 1d-22 erg/cm^3): rounding around zero, not a failed solve
+                 if (first_empty.or.mod(nt,100).eq.0) write(*,*) "do_implicit_step: empty group reset",k,i,j,nt,q_M1_old(k,i,j,1),q_M1(k,i,j,1)
+                 first_empty = .false.
+                 q_M1(k,i,j,1) = 1.0d-100
+                 q_M1(k,i,j,2) = 0.0d0
+              else
+                 write(*,*) k,i,j,nt,q_M1_old(k,i,j,1),q_M1(k,i,j,1)
+                 stop "do_implicit_step: new en RHS is < 0.0"
+              endif
            endif
 
            if (abs(q_M1(k,i,j,2)/oneX).gt.q_M1(k,i,j,1)) then
