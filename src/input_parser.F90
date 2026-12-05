@@ -65,6 +65,7 @@ subroutine input_parser
   call get_double_parameter('tend',tend)
   call get_double_parameter('tend_wallclock',tend_wallclock)
   if(has_parameter('alp_stop')) call get_double_parameter('alp_stop',alp_stop)
+  if(has_parameter('M1_emis_table_rho')) call get_double_parameter('M1_emis_table_rho',M1_emis_table_rho)
   if(has_parameter('rhoc_stop')) call get_double_parameter('rhoc_stop',rhoc_stop)
   if (initial_data.eq.'Collapse') then
      call get_logical_parameter('vs_mass',vs_mass)

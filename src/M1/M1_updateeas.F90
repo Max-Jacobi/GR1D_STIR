@@ -146,6 +146,11 @@ subroutine M1_updateeas
                 nulibtable_ewidths(:)/nulib_opacity_gf)*nulib_emissivity_gf
            eas(k,3,:,1) = 4.0d0*(blackbody_spectra(3,:)*tempspectrum(3,:,2)* &
                 nulibtable_ewidths(:)/nulib_opacity_gf)*nulib_emissivity_gf
+           ! Below M1_emis_table_rho the emissivity of nu_e and anti-nu_e is taken from the table as it is.
+           ! The pair part of the opacity is j_pair/B(eta) on the grid points of the table. Multiplied with
+           ! B at the eta of the zone it comes out as j_pair exp(-+d), with d the interpolation error of eta
+           ! (0.4 at 6.5 GK and 1e7 g/cc, 0.02 at 10 GK), which is a source of lepton number.
+           if (xrho .lt. M1_emis_table_rho) eas(k,1:2,:,1) = tempspectrum(1:2,:,1)
 
         else
            eas(k,:,:,:) = tempspectrum(:,:,:)

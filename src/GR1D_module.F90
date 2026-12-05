@@ -80,6 +80,8 @@ module GR1D_module
   real*8 tend_wallclock
   ! optional ends of a run (staged collapse): minimum lapse below alp_stop, central density above rhoc_stop [g/cc]
   real*8 :: alp_stop = 0.0d0, rhoc_stop = 1.0d99
+  ! M1: below this density [g/cc] the table emissivity of nu_e, anti-nu_e is used instead of opacity times black body
+  real*8 :: M1_emis_table_rho = 0.0d0
   
   real*8 cffac
   real*8 cffac_original
