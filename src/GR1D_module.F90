@@ -446,9 +446,10 @@ module GR1D_module
   character*8 :: eos_switch = "T"
   real*8 :: rho_eos_low = 1.0d8   ! g/cm^3
   real*8 :: rho_eos_high = 1.0d9  ! g/cm^3
-  ! eos_switch = "rho" only. nse_T_min > 0: above this temperature [K] and below
-  !   rho_eos_high the species are set to NSE at the hydro ye (no network), so
-  !   the Helmholtz half follows dissociation and the transport ye.
+  ! nse_T_min > 0: above this temperature [K] (eos_switch = "rho": and below
+  !   rho_eos_high) the species are set to NSE at the hydro ye (no network), so
+  !   the Helmholtz half follows dissociation and the transport ye. With
+  !   eos_switch = "T" this extends the NSE species of the window to lower T.
   ! eos_blend_mode: 0 weight linear in log(rho), every quantity blended.
   !   1 same with a quintic smoothstep weight. 2 smoothstep blend of the free
   !   energy, pressure and derivatives consistent with it.

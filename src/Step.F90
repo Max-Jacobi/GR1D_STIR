@@ -420,9 +420,10 @@ subroutine Step(dts)
   !                                 so the composition only has to stay Ye-consistent for
   !                                 when the zone cools: re-solved when the advected ye
   !                                 drifts from sum Z_i Y_i by more than nse_ye_tol.
-  !   T_eos_low <= T < T_eos_high : NSE at the local (rho,T,ye), every step (it feeds the
-  !                                 Helmholtz side of the blended EOS).
-  !   T < T_eos_low               : network.
+  !   T_eos_low <= T < T_eos_high : NSE at the hydro ye, every step (it feeds the Helmholtz
+  !                                 side of the blended EOS), T and species solved together
+  !                                 at fixed eps.
+  !   T < T_eos_low               : network (NSE as in the window above nse_T_min > 0).
   ! Who owns ye: where the table has any weight (w > 0), the hydro ye (neutrinos
   ! change it, NSE is solved at it).  Where w = 0 the stellar EOS only sees Yion, and
   ! ye = sum Z_i Y_i.
@@ -449,9 +450,10 @@ subroutine Step(dts)
      else
         nse_regime = (T_kelvin .ge. T_eos_low)
      endif
-     if (nse_regime) then
-        if (do_burn .and. (T_kelvin .lt. T_eos_high .or. &
-            abs(ye(i) - sum(zion*Yion(:,i))) .gt. nse_ye_tol)) then
+     if (nse_regime .and. T_kelvin .ge. T_eos_high) then
+        ! pure table (w = 1): the species do not enter the EOS, they only have to stay
+        ! Ye-consistent for when the zone cools
+        if (do_burn .and. abs(ye(i) - sum(zion*Yion(:,i))) .gt. nse_ye_tol) then
            CALL GetThisTime(t2)
            call nse_solve(rho(i) / rho_gf, T_kelvin, ye(i), Yion(:,i), nse_ierr)
            CALL GetThisTime(t3)
@@ -462,35 +464,15 @@ subroutine Step(dts)
               stop "Aborting!"
            endif
         endif
-        ! Thermal neutrino losses of the Helmholtz share of the zone. The transport acts on the table
-        ! share w only (M1_updateeas), so without this the window loses the share 1 - w of its cooling.
-        ! Pure table zones (w = 1) lose nothing here: M1 carries all of their cooling.
-        if (do_thermal_nu .and. atmo(i) .eq. 0 .and. T_kelvin .lt. T_eos_high) then
-           call composite_weight(rho(i)/rho_gf, temp(i), w_tab, dwdt)
-           dtau_s = dts/time_gf
-           if (GR) dtau_s = alp(i)*dtau_s
-           abar = 1.0d0/sum(Yion(:,i))
-           zbar = abar*sum(zion*Yion(:,i))
-           call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
-           call get_energy_offset(Yion(:,i), e_off_new)
-           eps_th = eps(i)/eps_gf - e_off_new
-           enu_thermal(i) = (1.0d0 - w_tab)*max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
-           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
-           keyerr = 0
-           keytemp = 0
-           call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
-                entropy(i),cs2(i),eosdummy(2),&
-                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
-                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
-                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
-                keytemp,keyerr,eoskey,eos_rf_prec)
-           if (keyerr .ne. 0) stop "EOS problem after the thermal neutrino losses in the blend window"
-        endif
-     else if (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. T_kelvin .ge. nse_T_min) then
-        ! NSE composition at the hydro ye instead of the network. eps is fixed, so T
-        ! is the root of g(T) = e(T, Y_nse(T)) - eps, which rises with T. Bracket
-        ! from the current T, then regula falsi (Illinois).
-        if (atmo(i) .ne. 0) cycle
+     else if (nse_regime .or. (nse_T_min .gt. 0.0d0 .and. T_kelvin .ge. nse_T_min)) then
+        ! NSE composition at the hydro ye instead of the network (eos_switch = "T": the blend
+        ! window, both switches: above nse_T_min). eps is fixed, so T is the root of
+        ! g(T) = e(T, Y_nse(T)) - eps, which rises with T. Bracket from the current T, then
+        ! regula falsi (Illinois). NSE at the T of the previous step instead makes T jump
+        ! from step to step where the composition carries most of the heat capacity
+        ! (eos_crosscheck/infall).
+        if (atmo(i) .ne. 0 .or. .not. do_burn) cycle
+        CALL GetThisTime(t2)
         tn_a = temp(i); g_a = 0.0d0; tn_b = tn_a; g_b = 0.0d0
         do it_nse = 1, 300
            if (it_nse .eq. 1) then
@@ -540,6 +522,32 @@ subroutine Step(dts)
                 eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
                 keytemp,keyerr,eoskey,eos_rf_prec)
         if (keyerr .ne. 0) stop "EOS problem after the NSE composition update"
+        CALL GetThisTime(t3)
+        timer_nse = timer_nse + (t3 - t2)
+        T_kelvin = temp(i)*temp_mev_to_kelvin
+        ! Thermal neutrino losses of the Helmholtz share of the zone. The transport acts on the table
+        ! share w only (M1_updateeas), so without this the window loses the share 1 - w of its cooling.
+        if (eos_switch .eq. 'T' .and. do_thermal_nu) then
+           call composite_weight(rho(i)/rho_gf, temp(i), w_tab, dwdt)
+           dtau_s = dts/time_gf
+           if (GR) dtau_s = alp(i)*dtau_s
+           abar = 1.0d0/sum(Yion(:,i))
+           zbar = abar*sum(zion*Yion(:,i))
+           call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
+           call get_energy_offset(Yion(:,i), e_off_new)
+           eps_th = eps(i)/eps_gf - e_off_new
+           enu_thermal(i) = (1.0d0 - w_tab)*max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
+           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
+           keyerr = 0
+           keytemp = 0
+           call eos_full(i,rho(i),temp(i),ye(i),eps(i),press(i),pressth(i), &
+                entropy(i),cs2(i),eosdummy(2),&
+                eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
+                eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
+                eosdummy(11),eosdummy(12),eosdummy(13),nuchem(i), &
+                keytemp,keyerr,eoskey,eos_rf_prec)
+           if (keyerr .ne. 0) stop "EOS problem after the thermal neutrino losses in the blend window"
+        endif
      else
         ! network regime: evolve the composition.  The burn does NOT touch
         ! eps: eps already contains the composition's mass-excess energy (the

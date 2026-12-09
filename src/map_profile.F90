@@ -156,7 +156,7 @@ subroutine map_profile(lprofile_name)
   !                    which is advected and used once the zone cools.
   !   T <  T_eos_low : the progenitor abundances; the mass they do not account for goes
   !                    to H1, Fe54, Fe56 such that ye is reproduced (composition_fill).
-  ! eos_switch = "rho": no NSE (unless nse_T_min); the second case applies at any T.
+  ! eos_switch = "rho": no NSE (unless nse_T_min). nse_T_min > 0 extends NSE to lower T for both switches.
   ! ye is the progenitor's.  Only where the stellar EOS is alone (w = 0) it is set to
   ! sum Z_i Y_i, which differs from it only as far as the fill could not match it.
   dye_max = 0.0d0
@@ -164,7 +164,7 @@ subroutine map_profile(lprofile_name)
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
      if ((eos_switch .eq. 'T' .and. tk .ge. T_eos_low) .or. &
-         (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. tk .ge. nse_T_min)) then
+         (nse_T_min .gt. 0.0d0 .and. tk .ge. nse_T_min)) then
         call nse_solve(rho(i)/rho_gf, tk, ye(i), Yion(:,i), nse_ierr)
         if (nse_ierr .ne. 0) then
            write(*,*) "map_profile: nse_solve failed at zone", i
