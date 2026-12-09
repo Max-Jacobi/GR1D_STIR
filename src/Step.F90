@@ -27,7 +27,7 @@ subroutine Step(dts)
   
   logical nan,inf,burn_converged
 #ifdef HAVE_BURN
-  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar, w_table
+  real*8 T_kelvin, dtau_s, e_off_old, e_off_new, eps_th, snu, abar, zbar, w_table, ye_net_old, e_nu_weak
   integer nse_ierr, nsub, it_nse
   real*8 tn_a, tn_b, g_a, g_b, tn_new, g_new, tn_e
 #endif
@@ -534,12 +534,13 @@ subroutine Step(dts)
         ! network regime: evolve the composition.  The burn does NOT touch
         ! eps: eps already contains the composition's mass-excess energy (the
         ! e_offset convention), so the rest-mass release shows up automatically
-        ! as a lower offset -> higher thermal energy at fixed eps.  (An energy
-        ! term would only belong in eps as a LOSS if the network had weak rates
-        ! emitting neutrinos; this one has none.)
+        ! as a lower offset -> higher thermal energy at fixed eps.
+        ! Weak rates of the network (net33: n <-> p, Co56 <-> Fe56, Ni56): the hydro ye
+        ! takes the change of sum(Z*Y), so the table share, the NSE solver of the window
+        ! and the advection see the same Ye as the species, and the neutrino energy of
+        ! the rate tables leaves the zone (local sink, not coupled to the transport).
         ! Only the network species (slots 1..nspec_net) are advanced; any appended
         ! free nucleons (n,p) are left frozen so Ye/=0.5 is carried through.
-        ! ponytail: no weak rates, so hydro ye and sum(Z*Y) only agree as long as advection keeps them so
         if (atmo(i) .ne. 0 .or. T_kelvin .lt. burn_T_min) cycle
 
         ! local rates act over the proper time of the zone, alp*dt (W = 1)
@@ -547,8 +548,9 @@ subroutine Step(dts)
         if (GR) dtau_s = alp(i)*dtau_s
 
         call get_energy_offset(Yion(:,i), e_off_old)
+        ye_net_old = sum(zion(1:nspec_net)*Yion(1:nspec_net,i))
         call burn_substep(rho(i) / rho_gf, T_kelvin, Yion(1:nspec_net,i), &
-                          dtau_s, burn_converged, nsub)
+                          dtau_s, burn_converged, nsub, e_nu_weak)
         if (.not. burn_converged) then
            write(*,*) "burn not converged! zone, nt, substeps:", i, nt, nsub
            write(*,*) "rho [g/cc], T [K], dt [s]:", rho(i) / rho_gf, T_kelvin, dtau_s
@@ -559,6 +561,9 @@ subroutine Step(dts)
         ! the thermal energy the EOS will find at fixed eps [erg/g/s]
         call get_energy_offset(Yion(:,i), e_off_new)
         enuc_burn(i) = (e_off_old - e_off_new)/dtau_s
+        ye(i) = ye(i) + sum(zion(1:nspec_net)*Yion(1:nspec_net,i)) - ye_net_old
+        eps(i) = eps(i) - e_nu_weak*eps_gf
+        enu_thermal(i) = e_nu_weak/dtau_s                      ! local neutrino losses: weak + thermal
 
         ! thermal neutrino losses, operator-split sink on eps; pure Helmholtz
         ! zones only.  Never more than 10% of the thermal energy per step
@@ -569,8 +574,9 @@ subroutine Step(dts)
            zbar = abar*sum(zion*Yion(:,i))
            call sneut5(T_kelvin, rho(i)/rho_gf, abar, zbar, snu)
            eps_th = eps(i)/eps_gf - e_off_new
-           enu_thermal(i) = max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
-           eps(i) = eps(i) - enu_thermal(i)*dtau_s*eps_gf
+           snu = max(0.0d0, min(snu, 0.1d0*eps_th/dtau_s))
+           enu_thermal(i) = enu_thermal(i) + snu
+           eps(i) = eps(i) - snu*dtau_s*eps_gf
         endif
 
         ! temp and press now lag the new composition and eps: redo the EOS

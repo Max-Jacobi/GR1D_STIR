@@ -6,7 +6,8 @@
 ! Energy: integrated via trapezoidal rule using ener_gener_f output.
 ! Integrator: single backward-Euler step with Newton-Raphson; LAPACK dgesv solves
 !             the linear system at each Newton iteration.
-! Ye: this network has only strong/EM rates so Ye is conserved; we assert it.
+! Ye: networks with weak rates (net33, aprox31) change sum(Z*Y); the caller moves the hydro ye
+!     with it and takes the neutrino energy e_nu of burn_substep out of eps (Step.F90).
 
 module burn
 
@@ -98,13 +99,15 @@ contains
   !   nsub      : number of accepted substeps
   !   converged : .false. only if the substep fell below substep_hmin*dt or
   !               max_substeps attempts were used; Y then holds the state reached.
-  subroutine burn_substep(rho, T, Y, dt, converged, nsub)
+  !   e_nu      : energy carried off by the neutrinos of the weak rates over dt [erg/g], >= 0
+  subroutine burn_substep(rho, T, Y, dt, converged, nsub, e_nu)
     real(8), intent(in)    :: rho, T, dt
     real(8), intent(inout) :: Y(nspec)
     logical, intent(out)   :: converged
     integer, intent(out)   :: nsub
+    real(8), intent(out), optional :: e_nu
 
-    real(8) :: Ynew(nspec), tdone, h, change
+    real(8) :: Ynew(nspec), tdone, h, change, enu
     integer :: ntry
     logical :: ok
 
@@ -112,14 +115,16 @@ contains
     nsub  = 0
     tdone = 0.0d0
     h     = dt
+    if (present(e_nu)) e_nu = 0.0d0
     do ntry = 1, max_substeps
       h = min(h, dt - tdone)
       Ynew = Y
-      call burn_newton(rho, T, Ynew, h, converged=ok)
+      call burn_newton(rho, T, Ynew, h, converged=ok, enu=enu)
       change = 0.0d0
       if (ok) change = maxval(abs(Ynew - Y)*aion / max(Y*aion, substep_xfloor))
       if (ok .and. change <= substep_tol) then
         Y     = Ynew
+        if (present(e_nu)) e_nu = e_nu - enu*h
         tdone = tdone + h
         nsub  = nsub + 1
         if (tdone >= dt*(1.0d0 - 1.0d-14)) then
@@ -140,10 +145,11 @@ contains
   ! using   [I - dt*J] * delta = -(Y^k - Y^n - dt*f(Y^k))
   ! Energy via trapezoidal: e = 0.5*(edot_in + edot_out)*dt, only if e_step is
   ! present (costs two extra network evaluations; burn_substep does not need it)
-  subroutine burn_newton(rho, T, Y, dt, e_step, converged)
+  ! enu: neutrino loss rate of the weak rates at the new state [erg/g/s], <= 0 (last Newton iterate)
+  subroutine burn_newton(rho, T, Y, dt, e_step, converged, enu)
     real(8), intent(in)    :: rho, T, dt
     real(8), intent(inout) :: Y(nspec)     ! in: Y^n; out: Y^{n+1}
-    real(8), intent(out), optional :: e_step
+    real(8), intent(out), optional :: e_step, enu
     logical, intent(out)   :: converged
 
     real(8) :: Y_n(nspec), Y_k(nspec), X_k(nspec)
@@ -210,6 +216,7 @@ contains
 
       e_step = 0.5d0 * (enuc_n + enuc_k) * dt
     end if
+    if (present(enu)) enu = enu_weak
     Y = max(Y_k, 1.0d-50)   ! same floor as after advection
 
   end subroutine burn_newton
