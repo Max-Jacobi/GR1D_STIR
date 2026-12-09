@@ -77,7 +77,8 @@ subroutine findaccretionradii
 #ifdef HAVE_HDF5_OUTPUT
   call hdf5_initialize()
   call hdf5_open_dat_file()
-  call hdf5_append_scalar_array("accretion_radii", x1(accretion_radii(1:11))/length_gf, 11)
+  if (.not.hdf5_appending) &
+       call hdf5_append_scalar_array("accretion_radii", x1(accretion_radii(1:11))/length_gf, 11)
   call hdf5_close_dat_file()
   call hdf5_finalize()
 #else
@@ -330,7 +331,7 @@ subroutine fill_massfractions
 #endif
   implicit none
 
-  real*8 lrho,ltemp,lye,eosdummy(14),w_tab
+  real*8 lrho,ltemp,lye,eosdummy(14),w_tab,dwdt
   real*8 xf(6)  ! n, p, alpha, heavy, abar, zbar from the network
   integer i,keytemp,keyerr
 
@@ -342,7 +343,10 @@ subroutine fill_massfractions
      ltemp = temp(i)
      lye = ye(i)
 #ifdef HAVE_BURN
-     call blend_weight(ltemp*temp_mev_to_kelvin,lrho,w_tab)
+     call composite_weight(lrho,ltemp,w_tab,dwdt)
+     ! rho switch: a window zone can be colder than the table (composite_state
+     ! evaluates it at its lowest temperature there, too)
+     ltemp = max(ltemp,1.0001d0*eos_tempmin)
 #endif
      if (w_tab.gt.0.0d0) then
         call nuc_eos_full(lrho,ltemp,lye,eosdummy(1),eosdummy(2),eosdummy(3), &

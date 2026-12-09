@@ -43,6 +43,9 @@ subroutine start
 #if HAVE_NUC_EOS
      ! Ott EOS routines: read table
      call readtable(eos_table_name)
+     ! to the code's convention (energy zero with the electron rest mass), in every
+     ! build: the table-only and the composite EOS share one energy zero
+     call rescale_nuc_table
      call get_extrema_EoS_table( EoS_rhomin, EoS_rhomax, &
          EoS_yemin, EoS_yemax, EoS_tempmin, EoS_tempmax )
 
@@ -57,12 +60,14 @@ subroutine start
   ! track_free_nucleons) BEFORE allocate_vars (sizes Yion) and nse_init
   call composition_init(track_free_nucleons)
   call nse_init
+  ! Networks with weak rates (net30, net33) change sum Z_i Y_i and emit neutrinos;
+  ! the loss is taken from eps in Step (enu_weak)
+  call report_weak_network
   ! load the Helmholtz EOS table once (used by the composite EOS in the burn regime)
   ! both EOS on the atomic mass unit (see GR1D_module): rho = eos_amu n_b,
   ! eps = energy per baryon above eos_amu, per gram of eos_amu. The Helmholtz
   ! table is entered with n_e (ReadHelmTable applies Timmes' N_A times m_u)
   call ReadHelmTable(helm_table_name)
-  if (eoskey.eq.3) call rescale_nuc_table
 #endif
 
   !total zones
@@ -97,9 +102,12 @@ subroutine start
      stop "Aborting!"
   endif
 
-  ! wipe output directory
-  rmstring="rm -rf "//trim(adjustl(outdir))//"/*"
-  call system(rmstring)
+  ! wipe output directory, except on a restart: the restart file usually lives
+  ! there, and the text output is appended to
+  if (.not.do_restart) then
+     rmstring="rm -rf "//trim(adjustl(outdir))//"/*"
+     call system(rmstring)
+  endif
   ! copy parameter file
   cpstring="cp "//trim(adjustl(input_file))//" "//trim(adjustl(outdir)) &
       //"/parameters"
@@ -110,13 +118,16 @@ subroutine start
   call hdf5_output_init()
 #ifdef HAVE_BURN
   ! one-shot per-species nuclear data so burn.h5 stands alone
-  ! (mass excess is the NUCLEAR mass excess: Z*m_e already subtracted)
+  ! (mass excess is the NUCLEAR mass excess: Z*m_e already subtracted);
+  ! already in burn.h5 when a restart appends to the earlier output
+  if (.not.hdf5_appending) then
   call hdf5_initialize()
   call hdf5_write_burn_root_dataset_1d("burn_A", aion, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_Z", zion, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_binding_energy", nuclei_binding_energy, nspec)
   call hdf5_write_burn_root_dataset_1d("burn_mass_excess", nuclei_mass_excess, nspec)
   call hdf5_finalize()
+  endif
 #endif
 #endif
   !setup dumping variables
@@ -180,6 +191,11 @@ subroutine start
   if (do_restart) then
      write(*,*) "Doing restart: ", restart_file_name
      call restart_init_h5
+#ifdef HAVE_HDF5_OUTPUT
+     if (hdf5_appending) call hdf5_trim_after(time)
+#endif
+     ! ye_prev feeds dyedt_hydro (output) on the first step
+     ye_prev = ye
      !warning, this will adjust out put times
      if (force_restart_output) then
         tdump_restart = time+dtout_restart
@@ -189,12 +205,12 @@ subroutine start
      if (M1_control_flag) then
         call M1_control
      endif
-     call restart_output_h5
+     ! no restart file until a step was taken (see restart_output_h5)
+     nt_restarted = nt
   endif
 
 end subroutine start
 
-#ifdef HAVE_BURN
 ! nuc_eos table from its own convention (rho = eos_table_mb n_b, energy from
 ! eos_table_mref, with or without the electron rest mass) to the atomic mass
 ! unit with the electron rest mass included, once after loading.
@@ -228,4 +244,22 @@ subroutine rescale_nuc_table
   alltables(:,:,:,7) = alltables(:,:,:,7)*rs    ! dpdrhoe
   alltables(:,:,:,8) = alltables(:,:,:,8)/rs    ! dpderho
 end subroutine rescale_nuc_table
+
+#ifdef HAVE_BURN
+! net30 and net33 have weak rates (n <-> p, Ni56 <-> Co56 <-> Fe56).  Their neutrinos
+! leave the zone: Step takes the loss from eps (enu_weak).  ye follows the
+! composition where the table has no weight (w = 0).  With eos_switch = "rho" the
+! network also runs in the density window, where the hydro ye owns the leptons
+! (M1): there the network's weak rates change sum Z_i Y_i but not ye.
+subroutine report_weak_network
+  use burn, only: network_has_weak
+  use GR1D_module, only: eos_switch
+  implicit none
+  if (.not. network_has_weak) return
+  write(*,*) "Network with weak rates: their neutrino losses are taken from eps (enu_weak)."
+  if (eos_switch .eq. 'rho') then
+     write(*,*) "WARNING: eos_switch = 'rho': in rho_eos_low < rho < rho_eos_high the weak"
+     write(*,*) "         rates change sum Z*Y, but ye stays the hydro ye (M1 captures)."
+  endif
+end subroutine report_weak_network
 #endif

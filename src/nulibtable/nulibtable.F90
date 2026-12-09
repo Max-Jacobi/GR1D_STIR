@@ -208,7 +208,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,1) = 10.0d0**xeas(index)
+        eas(ins,ing,1) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -220,7 +220,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,2) = 10.0d0**xeas(index)
+        eas(ins,ing,2) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -232,7 +232,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,3) = 10.0d0**xeas(index)
+        eas(ins,ing,3) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -253,6 +253,9 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
   real*8 :: xeas(eas_n1*eas_n2*(eas_n2+1)/2)
   integer :: index
   real*8 :: energy_conversion = mev_cgs/(msun_cgs*c_cgs**2)  ! MeV in code units
+  ! detailed-balance factors exp(-(E_out-E_in)/T) for the upper triangle:
+  ! the same for every species and both moments, computed once
+  real*8 :: dbfac(eas_n2,eas_n2)
 
 
   if(size(eas,1).ne.nulibtable_number_species) then
@@ -276,6 +279,14 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
   if (xleta.lt.nulibtable_logIeta_min) stop "eta below nulib inelastic table minimum eta"
   if (xleta.gt.nulibtable_logIeta_max) stop "eta above nulib inelastic table maximum eta"
 
+  do ing_in=1,nulibtable_number_groups
+     do ing_out=ing_in+1,nulibtable_number_groups
+        dbfac(ing_in,ing_out) = &
+             exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
+             (xtemp*energy_conversion))
+     enddo
+  enddo
+
   xeas = 0.0d0
   call intp2d_many_mod(xltemp,xleta,xeas,nulibtable_Itable_Phi0,nulibtable_nItemp, &
        nulibtable_nIeta,eas_n1*eas_n2*(eas_n2+1)/2,nulibtable_logItemp, &
@@ -286,14 +297,13 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
      do ing_in=1,nulibtable_number_groups
         do ing_out=1,ing_in
            index = index + 1
-           eas(ins,ing_in,ing_out,1) = 10.0d0**xeas(index)
+           eas(ins,ing_in,ing_out,1) = exp(xeas(index)*2.302585092994046d0)
         enddo
      enddo
      do ing_in=1,nulibtable_number_groups
         do ing_out=ing_in+1,nulibtable_number_groups
            eas(ins,ing_in,ing_out,1) =  &
-                exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
-                (xtemp*energy_conversion))*eas(ins,ing_out,ing_in,1) !cernohorsky 94
+                dbfac(ing_in,ing_out)*eas(ins,ing_out,ing_in,1) !cernohorsky 94
         enddo
      enddo
   enddo
@@ -315,8 +325,7 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
      do ing_in=1,nulibtable_number_groups
         do ing_out=ing_in+1,nulibtable_number_groups
            eas(ins,ing_in,ing_out,2) =  &
-                exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
-                (xtemp*energy_conversion))*eas(ins,ing_out,ing_in,2) !cernohorsky 94
+                dbfac(ing_in,ing_out)*eas(ins,ing_out,ing_in,2) !cernohorsky 94
         enddo
      enddo
   enddo  
@@ -372,7 +381,7 @@ subroutine nulibtable_inelastic_single_species_range_energy2(xtemp,xeta, &
   do ing_in=1,nulibtable_number_groups
      do ing_out=1,ing_in
         index = index + 1
-        eas(ing_in,ing_out,1) = 10.0d0**xeas(index)
+        eas(ing_in,ing_out,1) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
   do ing_in=1,nulibtable_number_groups
@@ -456,9 +465,9 @@ subroutine nulibtable_epannihil_range_species_range_energy2(xtemp,xeta, &
      do ing_this=1,nulibtable_number_groups
         do ing_that=1,nulibtable_number_groups
            index = index + 1
-           eas(ins,ing_this,ing_that,1) = 10.0d0**xeas(index)
+           eas(ins,ing_this,ing_that,1) = exp(xeas(index)*2.302585092994046d0)
            index = index + 1
-           eas(ins,ing_this,ing_that,2) = 10.0d0**xeas(index)
+           eas(ins,ing_this,ing_that,2) = exp(xeas(index)*2.302585092994046d0)
 !           eas(ins,ing_this,ing_that,1) = eas(ins,ing_this,ing_that,2)* &
 !                exp(-(nulibtable_energies(ing_this)+nulibtable_energies(ing_that))/(xtemp*energy_conversion))
 
@@ -536,9 +545,9 @@ subroutine nulibtable_epannihil_single_species_range_energy2(xtemp,xeta, &
   do ing_this=1,nulibtable_number_groups
      do ing_that=1,nulibtable_number_groups
         index = index + 1
-        eas(ing_this,ing_that,1) = 10.0d0**xeas(index)
+        eas(ing_this,ing_that,1) = exp(xeas(index)*2.302585092994046d0)
         index = index + 1
-        eas(ing_this,ing_that,2) = 10.0d0**xeas(index)
+        eas(ing_this,ing_that,2) = exp(xeas(index)*2.302585092994046d0)
 !        eas(ing_this,ing_that,1) = eas(ing_this,ing_that,2)* &
 !             (exp(-(nulibtable_energies(ing_this)+nulibtable_energies(ing_that))/(xtemp*energy_conversion)))
      enddo

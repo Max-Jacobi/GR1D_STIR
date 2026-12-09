@@ -21,6 +21,8 @@ module GR1D_module
   logical force_restart_output
   logical wipe_outdir
   logical do_restart
+  logical :: restart_had_cs2 = .false.        ! interior cs2 is valid in the first SetTimeStep
+  integer, parameter :: eps_convention = 2    ! energy zero of eps, stored in restart files: m_u with electrons
   logical :: restart_skip_timestep = .false.  ! dt, temp and cs2 come from the restart file
 
   integer profile_type   !1 for .short
@@ -72,6 +74,9 @@ module GR1D_module
   logical small_output
 
   real*8 tdump,tdump_scalar,tdump_restart
+  ! time step at which this run restarted (-1: fresh start); no restart file is
+  ! written at that step (restart_output_h5)
+  integer :: nt_restarted = -1
 
   ! status variable that tells us in what RK step we are in
   integer :: rkstep = 0
@@ -141,6 +146,17 @@ module GR1D_module
   logical :: do_heating = .false.
   logical :: do_NNBrem = .false.
   logical :: do_hydro = .true.
+  ! set by Step around the reconstruct call of the M1 part: M1 only needs the
+  ! interface velocities and, for turbulent mixing, pressp/rhop up to
+  ! M1_imaxradii, so the interface EOS is reduced to that (reconstruct.F90)
+  logical :: reconstruct_for_m1 = .false.
+  ! primitive recovery: 'kastaun' (con2prim_grmhd, GR non-rotating only;
+  ! threaded, derivative-free) or 'romero' (con2prim_1, all cases). Kastaun
+  ! falls back to con2prim_1 for Newtonian or rotating runs.
+  character*16 :: con2prim_method = 'kastaun'
+  ! set by con2prim: .true. when it also left press/temp/cs2/entropy/... at the
+  ! final state (Kastaun), so the eos_full sweeps after it are skipped
+  logical :: c2p_state_complete = .false.
   logical :: fake_neutrinos = .false.
   logical :: do_nupress = .false.
   logical :: do_ye_of_rho = .false.
@@ -185,6 +201,11 @@ module GR1D_module
   real*8,allocatable,save :: diff_term_eps(:)
   real*8,allocatable,save :: diff_term_ye(:)
   real*8,allocatable,save :: diff_term_K(:)
+  ! turbulent diffusion coefficients D = alpha_X * v_turb * Lambda_mix (Couch et al. 2020
+  ! eqs. 29-31), at the outer interface of each cell, code units
+  real*8,allocatable,save :: D_turb_eps(:)
+  real*8,allocatable,save :: D_turb_ye(:)
+  real*8,allocatable,save :: D_turb_K(:)
 
   real*8,allocatable,save :: turb_source(:,:)
   real*8,allocatable,save :: lambda_mlt(:), shear(:), diss(:), buoy(:)
@@ -414,10 +435,10 @@ module GR1D_module
   character*256 :: helm_table_name       !Helmholtz EOS table file (read at startup)
   real*8,allocatable,save :: Yion(:,:)   !molar abundances Y=X/A per species per zone, shape (nspec,n1)
   real*8,allocatable,save :: Yionp(:,:),Yionm(:,:)  !reconstructed +/- interface states, shape (nspec,n1)
-  real*8 :: T_eos_high = 5.8d9 !temperature above which we assume NSE
-  real*8 :: T_eos_low = 3.5d9 !temperature for the interpolation of EOSs
-  ! eos_switch = "T": Helmholtz below T_eos_low, nuc_eos above T_eos_high, NSE
-  !   composition in between (iron core collapse).
+  real*8 :: T_eos_high = 5.8d9 !K; T >= T_eos_high: nuc_eos only, NSE composition
+  real*8 :: T_eos_low = 5.0d9  !K; T <  T_eos_low : Helmholtz only, network composition
+                               !   (in between: linear blend of both EOSs, NSE composition)
+  ! eos_switch = "T": the T_eos_low/high window above (iron core collapse).
   ! eos_switch = "rho": Helmholtz + network below rho_eos_low at any T, nuc_eos
   !   above rho_eos_high, weight linear in log(rho) in between, no NSE
   !   overwrite (pair instability: O/Si burn at 3-5e9 K far from NSE).
@@ -439,23 +460,32 @@ module GR1D_module
   real*8 :: burn_dt_frac = 0.05d0
   real*8,allocatable,save :: enuc_burn(:)    ! nuclear energy generation [erg/g/s], last step
   real*8,allocatable,save :: enu_thermal(:)  ! thermal neutrino loss [erg/g/s], last step
-  ! volume integrals of the two [erg/s] and their running time integrals [erg]
-  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0
-  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0
-  ! Rest mass density and eps are per atomic mass unit in the code and in both
+  real*8,allocatable,save :: enu_weak(:)     ! neutrino loss of the network's weak rates [erg/g/s], last step
+  ! volume integrals of the three [erg/s] and their running time integrals [erg]
+  real*8 :: lum_nuc = 0.0d0, lum_nu_thermal = 0.0d0, lum_nu_weak = 0.0d0
+  real*8 :: energy_nuc = 0.0d0, energy_nu_thermal = 0.0d0, energy_nu_weak = 0.0d0
+  logical :: track_free_nucleons = .true. !append inert n, p, Fe54, Fe56 (those the network lacks), see composition.F90
+  logical :: do_burn = .true. !.false. freezes the composition (no network, no NSE re-solve): advection only
+  ! network below T_eos_low (eos_switch = "T") or below rho_eos_high ("rho").
+  ! Unlike do_burn this leaves NSE on: with do_network = .false. (or before
+  ! bounce with network_after_bounce) the network composition is only advected.
+  logical :: do_network = .true.
+  logical :: network_after_bounce = .false. !start the network at bounce (Collapse only)
+#endif
+  ! (any build with eoskey = 3, with or without HAVE_BURN)
+  ! Code convention: rest mass density and eps are per atomic mass unit in the code and in both
   ! EOS: rho = eos_amu n_b, rho (1+eps) = energy density, so eps contains the
-  ! atomic mass excesses and can be negative (CONVENTIONS.md section 1). The
+  ! atomic mass excesses and can be negative. The
   ! nuc_eos table is rescaled once on load (start.F90), nothing is converted per call.
   ! Convention of the raw nuc_eos table. It is not stored in the file and
   ! differs between tables, so mref and has_me must be given in the input:
   !   LS220 (stellarcollapse): eos_table_mref = 939.56542 (neutron), eos_table_has_me = 1
   !   Hempel SFHo:             eos_table_mref = 931.49410242 (amu),  eos_table_has_me = 0
-  ! (found by comparing with Helmholtz at 1e7 g/cc, helmeos/mref_check.f90)
+  ! The electron rest mass is INCLUDED in eps (added to a table without it), so
+  ! that electron captures conserve energy: d(eps) = -E_nu.
   real*8 :: eos_table_mb = eos_amu     ! MeV, baryon mass in the table's density (CompOSE: 939.56542)
   real*8 :: eos_table_mref = 0.0d0     ! MeV, mass the table's energy is measured from
   logical :: eos_table_has_me = .true. ! table energy includes the electron rest mass
-  logical :: track_free_nucleons = .true. !track inert free n,p so NSE/composition can carry Ye/=0.5
-#endif
 
   ! constants
   real*8,parameter :: pi = 3.14159265358979d0

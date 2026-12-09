@@ -110,8 +110,14 @@ subroutine M1_conservativeupdate(dts)
   oldeps_forheat = eps
   call con2prim
   
-  ! eos update, eps fixed, find temp,entropy,cs2 etc.
+  ! eos update, eps fixed, find temp,entropy,cs2 etc. (zones independent:
+  ! threaded; the gain-region sum is a diagnostic, its last digits may depend
+  ! on the number of threads)
+  !$omp parallel do schedule(dynamic,8) private(keyerr,keytemp,eosdummy) &
+  !$omp reduction(+:total_net_deintdt)
   do k=ghosts1+1,n1-ghosts1
+     ! (the Kastaun con2prim already left the zone at its final EOS state)
+     if (.not.c2p_state_complete) then
      keyerr = 0
      keytemp = 0
      call eos_full(k,rho(k),temp(k),ye(k),eps(k),press(k),pressth(k), & 
@@ -131,6 +137,8 @@ subroutine M1_conservativeupdate(dts)
         write(6,*) "EOS PROBLEM in M1_conservativeupdate:"
         write(6,*) "timestep number: ",nt
         write(6,"(i4,1P10E15.6)") k,x1(k),rho(k)/rho_gf,temp(k),eps(k)/eps_gf,ye(k)
+        stop "problem in M1_conservativeupdate: eos"
+     endif
      endif
 
      if (eps(k).gt.oldeps_forheat(k)) then
@@ -141,6 +149,7 @@ subroutine M1_conservativeupdate(dts)
      endif
 
   enddo
+  !$omp end parallel do
 
   !GR gravity updates that rely on primitive variables
   if (GR.and.gravity_active) then

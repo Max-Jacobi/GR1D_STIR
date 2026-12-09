@@ -6,7 +6,7 @@ subroutine M1_updateeas
   use GR1D_module
   use nulibtable
   implicit none
-  real*8 :: w_table
+  real*8 :: w_table, dwdt   ! private in the zone loop
 
   real*8 :: xrho,xtemp,xye,xeta
   integer :: k,i,j
@@ -34,9 +34,24 @@ subroutine M1_updateeas
 
      !$OMP PARALLEL DO PRIVATE(xrho,xtemp,xye,tempspectrum,singlespecies_tempspectrum, &
      !$OMP keytemp,keyerr,eosdummy,xeta,inelastic_tempspectrum,singlespecies_inelastic_tempspectrum, &
-     !$OMP epannihil_tempspectrum,singlespecies_epannihil_tempspectrum,blackbody_spectra,energy_x,i,j)
+     !$OMP epannihil_tempspectrum,singlespecies_epannihil_tempspectrum,blackbody_spectra,energy_x,i,j,w_table,dwdt) &
+     !$OMP SCHEDULE(dynamic,4)
      do k=2,M1_imaxradii+ghosts1-1
-        
+
+#ifdef HAVE_BURN
+        ! NuLib's rates assume the table's NSE composition, so they act only on the
+        ! table share w of the matter (all of eas, ies and epannihil, scaled below).
+        ! w = 0: stellar EOS and network, no interactions and no table call (the
+        ! zone may be outside the table; Cheong & Fryer 2026).
+        call composite_weight(rho(k)/rho_gf, temp(k), w_table, dwdt)
+        if (w_table .le. 0.0d0) then
+           eas(k,:,:,:) = 0.0d0
+           ies(k,:,:,:,:) = 0.0d0
+           epannihil(k,:,:,:,:) = 0.0d0
+           cycle
+        endif
+#endif
+
         xrho = rho(k)/rho_gf
         xtemp = temp(k)
         xye = ye(k)
@@ -157,10 +172,6 @@ subroutine M1_updateeas
         endif
 
 #ifdef HAVE_BURN
-        ! One owner of ye per zone: emission, absorption and scattering act only on
-        ! the table share of the matter. NuLib assumes the table's NSE composition,
-        ! network zones lose energy through the network and sneut5 instead.
-        call blend_weight(temp(k)*temp_mev_to_kelvin, rho(k)/rho_gf, w_table)
         eas(k,:,:,:) = w_table*eas(k,:,:,:)
 #endif
 
@@ -251,6 +262,9 @@ subroutine M1_updateeas
 
            !set new ies variables
            ies(k,:,:,:,:) = inelastic_tempspectrum(:,:,:,:)
+#ifdef HAVE_BURN
+           ies(k,:,:,:,:) = w_table*ies(k,:,:,:,:)
+#endif
 
         endif
 
@@ -313,6 +327,9 @@ subroutine M1_updateeas
 
            !set new ep annihilation variables
            epannihil(k,:,:,:,:) = epannihil_tempspectrum(:,:,:,:)
+#ifdef HAVE_BURN
+           epannihil(k,:,:,:,:) = w_table*epannihil(k,:,:,:,:)
+#endif
 
         endif
 

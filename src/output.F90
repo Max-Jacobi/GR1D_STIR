@@ -90,6 +90,13 @@ subroutine output_all(modeflag)
         if (.not. small_output) call output_single(shear*time_gf/eps_gf,filename)     
         filename = trim(adjustl(outdir))//"/Lambda_MLT.xg"
         if (.not. small_output) call output_single(lambda_mlt/length_gf,filename)     
+        ! turbulent diffusion coefficients [cm^2/s], at the outer cell interfaces
+        filename = trim(adjustl(outdir))//"/D_turb_eps.xg"
+        if (.not. small_output) call output_single(D_turb_eps*time_gf/length_gf**2,filename)
+        filename = trim(adjustl(outdir))//"/D_turb_ye.xg"
+        if (.not. small_output) call output_single(D_turb_ye*time_gf/length_gf**2,filename)
+        filename = trim(adjustl(outdir))//"/D_turb_K.xg"
+        if (.not. small_output) call output_single(D_turb_K*time_gf/length_gf**2,filename)
      endif
 	 
      filename = trim(adjustl(outdir))//"/rho.xg"
@@ -200,6 +207,7 @@ subroutine output_all(modeflag)
 
      if (do_M1) then
         luminosity_rad = 0.0d0
+        num_luminosity_rad = 0.0d0
         enden_rad = 0.0d0
         fluxden_rad = 0.0d0
         average_energy_rad = 0.0d0
@@ -463,6 +471,9 @@ subroutine output_all(modeflag)
         ave_tau = 0.0d0
         nusphere_not_found = .true.
         ave_nusphere_not_found = .true.
+        ! 0 where no neutrinosphere exists (collapse), instead of stack garbage
+        nusphere = 0.0d0
+        ave_nusphere = 0.0d0
         do k=1,number_species
            do i=M1_imaxradii,ghosts1+1,-1
               ave_tau(i,k) = ave_tau(i+1,k) + (x1i(i+1)-x1i(i))/ &

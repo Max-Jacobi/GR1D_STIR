@@ -12,6 +12,8 @@ subroutine SetTimeStep
   integer keytemp,eosflag,keyerr
   integer i
   logical nan,inf
+  logical ghosts_only
+  logical, save :: first_call = .true.
   
   if (GR) then
      call findnaninf(v,n1,nan,inf)
@@ -29,8 +31,18 @@ subroutine SetTimeStep
   ! sets time step
   ! Note: so far only cfl-stability conditions is implemented
   ! Other conditions may be added
-  ! get the speed of sound from the eos
+  ! get the speed of sound from the eos (zones are independent: threaded).
+  ! With M1 the time step does not use cs2 (sound = c below), and the
+  ! interior cs2 was already set at the final state of the previous step by
+  ! the eos_full sweep in M1_conservativeupdate; only the ghost zones (read by
+  ! ppm_steepen) need it then.  The first call does every zone (a restart
+  ! reads cs2).
+  if (restart_had_cs2) first_call = .false.
+  ghosts_only = do_M1 .and. do_hydro .and. .not.do_ye_of_rho .and. .not.first_call
+  first_call = .false.
+  !$omp parallel do schedule(dynamic,8) private(keytemp,eosflag,keyerr)
   do i=1,n1
+     if (ghosts_only .and. i.gt.ghosts1 .and. i.le.n1-ghosts1) cycle
      keytemp = 0 ! not coming in with temperature (that would reset the energy), needs to be zero for the hybrid/poly/ideal EOS
      eosflag = 6 ! we want cs2 to be reset
      keyerr = 0
@@ -40,6 +52,7 @@ subroutine SetTimeStep
         stop "problem in eos: cs2 at SetTimeStep"
      endif
   enddo
+  !$omp end parallel do
   dtp = dt
 
   dtnew = max(1.0d0*time_gf,dt_max*time_gf)
@@ -71,7 +84,7 @@ subroutine SetTimeStep
      endif
   enddo
 
-  ! burn limiter: nuclear heating minus thermal neutrino cooling (rates of
+  ! burn limiter: nuclear heating minus thermal and weak neutrino cooling (rates of
   ! the previous step) may change the thermal energy, eps without the
   ! mass-excess offset, by at most burn_dt_frac per step.  dt may drop at
   ! once; growth stays limited to 5% per step below.
@@ -79,7 +92,7 @@ subroutine SetTimeStep
 #ifdef HAVE_BURN
   if (burn_dt_frac.gt.0.0d0 .and. eoskey.eq.3) then
      do i=ghosts1+1, n1-ghosts1
-        edot = abs(enuc_burn(i) - enu_thermal(i))
+        edot = abs(enuc_burn(i) - enu_thermal(i) - enu_weak(i))
         if (edot.gt.0.0d0) then
            call get_energy_offset(Yion(:,i), e_off)
            eps_th = eps(i)/eps_gf - e_off
@@ -303,8 +316,6 @@ subroutine PrintTimers
   print '(A,F16.4)', '  M1 (cons. update)    = ', timer_M1cons
   print '(A,F16.4)', '  M1 (neutrinos only)  = ', total_M1
   print '(A,F16.4)', '  M1                   = ', timer_M1
-  print '(A,F16.4)', '  EOS full             = ', timer_eosf
-  print '(A,F16.4)', '  EOS short            = ', timer_eoss
   print '(A,F16.4)', '  Hydro                = ', timer_hydro
   print '(A,F16.4)', '  con2prim             = ', timer_c2p
   print '(A,F16.4)', '  con2GR               = ', timer_c2GR

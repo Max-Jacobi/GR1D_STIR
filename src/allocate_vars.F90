@@ -36,6 +36,7 @@ subroutine allocate_vars
      allocate(diff_term_eps(n1))     
      allocate(diff_term_ye(n1))
      allocate(diff_term_K(n1))
+     allocate(D_turb_eps(n1),D_turb_ye(n1),D_turb_K(n1))
      allocate(turb_source(n1,n_cons))
      allocate(lambda_mlt(n1))
      allocate(shear(n1))
@@ -141,6 +142,7 @@ subroutine allocate_vars
   allocate(Yionm(nspec,n1))
   allocate(enuc_burn(n1))
   allocate(enu_thermal(n1))
+  allocate(enu_weak(n1))
 #endif
 
 ! #############################################

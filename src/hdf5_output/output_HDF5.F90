@@ -63,8 +63,8 @@ subroutine output_all_HDF5(modeflag)
   real*8 eosdummy(14)
 
 #ifdef HAVE_BURN
-  real*8 abar_buf(n1),zbar_buf(n1),regime_buf(n1)
-  real*8 ysum,w_tab
+  real*8 abar_buf(n1),zbar_buf(n1),regime_buf(n1),eoff_buf(n1)
+  real*8 ysum,w_tab,dwdt
 #endif
   real*8 temp_stop
 
@@ -84,15 +84,16 @@ subroutine output_all_HDF5(modeflag)
         ! This is to calculate things like mass fractions and chemical
         ! potentials
         ! 1e-5 MeV guards the nuc_eos table; a zone on pure Helmholtz is
-        ! valid far below that, there only an unphysical T <= 0 stops
+        ! valid far below that, there only an unphysical T <= 0 stops (only the
+        ! tabulated EOS has a temperature, analytic-EOS problems never set it)
         temp_stop = 1.0d-5
 #ifdef HAVE_BURN
         if (eoskey.eq.3) then
-           call blend_weight(temp(k)*temp_mev_to_kelvin,rho(k)/rho_gf,w_tab)
-           if (w_tab.le.0.0d0) temp_stop = 1.0d-30
+           call composite_weight(rho(k)/rho_gf,temp(k),w_tab,dwdt)
+           if (w_tab.le.0.0d0 .or. eos_switch.eq.'rho') temp_stop = 1.0d-30
         endif
 #endif
-        if (temp(k) .lt. temp_stop) then
+        if (eoskey.eq.3 .and. temp(k) .lt. temp_stop) then
               write(*,*) "temp do loop 3: ", k, temp(k), rho(k)/rho_gf, eps(k)/eps_gf, ye(k), atmo(k)
               stop "temperature too low before eos"
           endif
@@ -102,7 +103,8 @@ subroutine output_all_HDF5(modeflag)
           eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
           elechem(k),eosdummy(12),eosdummy(13),eosdummy(14), &
           keytemp,keyerr,eoskey,eos_rf_prec)
-          if (temp(k) .lt. temp_stop) then
+        if (keyerr.ne.0) stop "problem in output_HDF5: eos"
+          if (eoskey.eq.3 .and. temp(k) .lt. temp_stop) then
               write(*,*) "temp do loop 3: ", temp(k)
               stop "temperature too low after eos"
           endif
@@ -138,6 +140,10 @@ subroutine output_all_HDF5(modeflag)
           call hdf5_append_grid_data_1d("hydro", "buoyancy_turb_eps", buoy(1:n1)*time_gf/eps_gf, n1)
           call hdf5_append_grid_data_1d("hydro", "shear_turb_eps", shear(1:n1)*time_gf/eps_gf, n1)
           call hdf5_append_grid_data_1d("hydro", "Lambda_MLT", lambda_mlt(1:n1)/length_gf, n1)
+          ! turbulent diffusion coefficients [cm^2/s], at the outer cell interfaces
+          call hdf5_append_grid_data_1d("hydro", "D_turb_eps", D_turb_eps(1:n1)*time_gf/length_gf**2, n1)
+          call hdf5_append_grid_data_1d("hydro", "D_turb_ye", D_turb_ye(1:n1)*time_gf/length_gf**2, n1)
+          call hdf5_append_grid_data_1d("hydro", "D_turb_K", D_turb_K(1:n1)*time_gf/length_gf**2, n1)
         endif
      endif   
 
@@ -219,6 +225,7 @@ subroutine output_all_HDF5(modeflag)
 
      if (do_M1) then
         luminosity_rad = 0.0d0
+        num_luminosity_rad = 0.0d0
         enden_rad = 0.0d0
         fluxden_rad = 0.0d0
         average_energy_rad = 0.0d0
@@ -407,14 +414,18 @@ subroutine output_all_HDF5(modeflag)
         if (ysum .gt. 0.0d0) then
            abar_buf(i) = sum(aion(:)*Yion(:,i))/ysum
            zbar_buf(i) = sum(zion(:)*Yion(:,i))/ysum
+           ! rest-mass (mass-excess) energy of the composition [erg/g]: the
+           ! "minus binding energy" in eps; enuc_burn is its decrease per second
+           call get_energy_offset(Yion(:,i), eoff_buf(i))
         else
            ! ghost/atmosphere zones may carry no composition
            abar_buf(i) = 0.0d0
            zbar_buf(i) = 0.0d0
+           eoff_buf(i) = 0.0d0
         endif
         ! per-zone regime from the EOS blend weight (T or rho switch):
         ! 0 = pure nuc_eos, 1 = blend window, 2 = Helmholtz + network
-        call blend_weight(temp(i)*temp_mev_to_kelvin,rho(i)/rho_gf,w_tab)
+        call composite_weight(rho(i)/rho_gf,temp(i),w_tab,dwdt)
         if (w_tab .ge. 1.0d0) then
            regime_buf(i) = 0.0d0
         else if (w_tab .gt. 0.0d0) then
@@ -427,9 +438,11 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_burn_1d("abar", abar_buf, n1)
      call hdf5_append_burn_1d("zbar", zbar_buf, n1)
      call hdf5_append_burn_1d("burn_regime", regime_buf, n1)
+     call hdf5_append_burn_1d("e_offset", eoff_buf, n1)
      ! rates of the last step [erg/g/s]
      call hdf5_append_burn_1d("enuc_burn", enuc_burn, n1)
      call hdf5_append_burn_1d("enu_thermal", enu_thermal, n1)
+     call hdf5_append_burn_1d("enu_weak", enu_weak, n1)
      call hdf5_close_burn_file()
 #endif
 
@@ -504,6 +517,9 @@ subroutine output_all_HDF5(modeflag)
         ave_tau = 0.0d0
         nusphere_not_found = .true.
         ave_nusphere_not_found = .true.
+        ! 0 where no neutrinosphere exists (collapse), instead of stack garbage
+        nusphere = 0.0d0
+        ave_nusphere = 0.0d0
         do k=1,number_species
            do i=M1_imaxradii,ghosts1+1,-1
               ave_tau(i,k) = ave_tau(i+1,k) + (x1i(i+1)-x1i(i))/ &
@@ -672,11 +688,13 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_append_scalar("M_out", diag_mass_out)
      call hdf5_append_scalar("E_kin_out", diag_ekin_out)
 #ifdef HAVE_BURN
-     ! nuclear power and thermal neutrino luminosity [erg/s], time integrals [erg]
+     ! nuclear power, thermal and weak neutrino luminosities [erg/s], time integrals [erg]
      call hdf5_append_scalar("lum_nuc", lum_nuc)
      call hdf5_append_scalar("lum_nu_thermal", lum_nu_thermal)
+     call hdf5_append_scalar("lum_nu_weak", lum_nu_weak)
      call hdf5_append_scalar("energy_nuc", energy_nuc)
      call hdf5_append_scalar("energy_nu_thermal", energy_nu_thermal)
+     call hdf5_append_scalar("energy_nu_weak", energy_nu_weak)
 #endif
      
      if(GR) then

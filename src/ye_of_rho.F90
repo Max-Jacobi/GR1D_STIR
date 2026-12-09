@@ -44,8 +44,10 @@ contains
              if (eoskey.eq.3) then
                 eosflag = 9 !get mu_nu
                 keytemp = 0
+                keyerr = 0
                 call eos(i,rho(i),temp(i),ye(i),eps(i),out_munu,keytemp,keyerr, &
                      eosflag,eoskey,eos_rf_prec)
+                if (keyerr.ne.0) stop "problem in ye_of_rho: eos (munu)"
                 nuchem(i) = out_munu
                 
                 if (out_munu.lt.10.0d0) then

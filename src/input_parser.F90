@@ -101,25 +101,37 @@ subroutine input_parser
   endif
   call get_string_parameter('tvd_limiter',tvd_limiter)
   call get_string_parameter('flux_type',flux_type)
+  if(has_parameter('con2prim_method')) call get_string_parameter('con2prim_method',con2prim_method)
+  if(con2prim_method.ne.'kastaun'.and.con2prim_method.ne.'romero') &
+       stop "con2prim_method must be kastaun or romero"
   if (flux_type.ne.'HLLE') stop "Flux type not recognized"
   call get_integer_parameter('eoskey',eoskey)
   if(eoskey.eq.3) then
      call get_string_parameter('eos_table_name',eos_table_name)
      call get_logical_parameter('limit_EoS_table',limit_EoS_table)
-#ifdef HAVE_BURN
-     call get_string_parameter('helm_table_name',helm_table_name)
-     call get_logical_parameter('track_free_nucleons',track_free_nucleons)
      call get_double_parameter('eos_table_mref',eos_table_mref)
      call get_logical_parameter('eos_table_has_me',eos_table_has_me)
      if(has_parameter('eos_table_mb')) call get_double_parameter('eos_table_mb',eos_table_mb)
+#ifdef HAVE_BURN
+     call get_string_parameter('helm_table_name',helm_table_name)
+     call get_logical_parameter('track_free_nucleons',track_free_nucleons)
+     if(has_parameter('do_burn')) call get_logical_parameter('do_burn',do_burn)
+     if(has_parameter('do_network')) call get_logical_parameter('do_network',do_network)
+     if(has_parameter('network_after_bounce')) &
+          call get_logical_parameter('network_after_bounce',network_after_bounce)
+     if(network_after_bounce .and. initial_data.ne.'Collapse') &
+          stop "input_parser: network_after_bounce needs Collapse (bounce detection)"
      if(has_parameter('T_eos_low')) call get_double_parameter('T_eos_low',T_eos_low)
      if(has_parameter('T_eos_high')) call get_double_parameter('T_eos_high',T_eos_high)
+     if (T_eos_low .ge. T_eos_high) stop "input_parser: need T_eos_low < T_eos_high"
      if(has_parameter('eos_switch')) call get_string_parameter('eos_switch',eos_switch)
      if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
      if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
      if(has_parameter('nse_T_min')) call get_double_parameter('nse_T_min',nse_T_min)
      if(has_parameter('eos_blend_mode')) call get_integer_parameter('eos_blend_mode',eos_blend_mode)
      if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
+     if(eos_switch.eq.'rho'.and.rho_eos_low.ge.rho_eos_high) &
+          stop "input_parser: need rho_eos_low < rho_eos_high"
      if(has_parameter('burn_T_min')) call get_double_parameter('burn_T_min',burn_T_min)
      if(has_parameter('do_thermal_nu')) call get_logical_parameter('do_thermal_nu',do_thermal_nu)
      if(has_parameter('burn_dt_frac')) call get_double_parameter('burn_dt_frac',burn_dt_frac)
@@ -296,6 +308,8 @@ subroutine input_parser
      call get_string_parameter('restart_file_name',restart_file_name)
      call get_logical_parameter('force_restart_dump',force_restart_output)
      if(do_turbulence) call get_logical_parameter('read_v_turb',read_v_turb)
+#ifdef HAVE_BURN
+#endif
   endif
 
 contains

@@ -15,6 +15,9 @@ subroutine reconstruct
 end subroutine reconstruct
 
 subroutine reconstruct_1
+#ifdef HAVE_BURN
+  use composition, only: aion
+#endif
   use GR1D_module
   implicit none
 
@@ -62,6 +65,12 @@ subroutine reconstruct_1
   if (eoskey.eq.3) then
      eps(1:n1) = eps(1:n1) + e_off_cell(1:n1)*eps_gf
      do i=1,n1
+        ! Species are reconstructed with independent limiters, so the interface
+        ! abundances need not sum to 1 and the species fluxes would then not add up
+        ! to the mass flux: sum X drifts (to 1.14 at the NSE/network boundary in
+        ! s13.6), and where ye = sum Z Y it carries ye above the table.  Rescale.
+        if (sum(aion*Yionp(:,i)) .gt. 0.0d0) Yionp(:,i) = Yionp(:,i)/sum(aion*Yionp(:,i))
+        if (sum(aion*Yionm(:,i)) .gt. 0.0d0) Yionm(:,i) = Yionm(:,i)/sum(aion*Yionm(:,i))
         call get_energy_offset(Yionp(:,i), e_off_if)
         epsp(i) = epsp(i) + e_off_if*eps_gf
         call get_energy_offset(Yionm(:,i), e_off_if)
@@ -75,9 +84,21 @@ subroutine reconstruct_1
   !center value though
 
   temp_cell = temp
-  call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1)
+  if (reconstruct_for_m1) then
+     ! M1 part of the step: only pressp/rhop (turbulent mixing, up to
+     ! M1_imaxradii) are used before the next hydro reconstruct overwrites the
+     ! interface states, so skip the minus side, the outer zones and
+     ! prim2con_if (qp/qm are hydro-only)
+     if (activate_turbulence) then
+        call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1, &
+             min(M1_imaxradii,n1-ghosts1+1))
+        temp = temp_cell
+     endif
+     return
+  endif
+  call reconstruction_eos_call(rhop,temp,yep,epsp,pressp,cs2p,1,n1-ghosts1+1)
   temp = temp_cell
-  call reconstruction_eos_call(rhom,temp,yem,epsm,pressm,cs2m,0)
+  call reconstruction_eos_call(rhom,temp,yem,epsm,pressm,cs2m,0,n1-ghosts1+1)
   temp = temp_cell
 
   !get new conservative variables at interfaces
@@ -465,7 +486,7 @@ subroutine reconstruct_with_ppm
   
 end subroutine reconstruct_with_ppm
 
-subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
+subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir,iupper)
 
   use GR1D_module
 #ifdef HAVE_BURN
@@ -475,9 +496,9 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
 
   integer keytemp,keyerr,eosflag
   integer i,idir,itc,j
+  integer, intent(in) :: iupper   ! last interface to do (n1-ghosts1+1 for all)
   real*8 eosdummy(20)
   real*8 rhoin(n1),tempin(n1),yein(n1),epsin(n1),pressin(n1),cs2in(n1)
-  real*8 epsin0
   real*8 rfeps
 #ifdef HAVE_BURN
   real*8 Ysave(nspec)
@@ -485,7 +506,18 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
 
   character(len=256) warnline
 
-  do i=ghosts1,n1-ghosts1+1
+  ! Interfaces are independent: every iteration touches only index i (the
+  ! neighbour reads in the error branch are diagnostics), so the loop is
+  ! threaded.  The EOS chain is thread-safe (eos_full's atmosphere path is
+  ! atomic).
+#ifdef HAVE_BURN
+  !$omp parallel do schedule(dynamic,8) &
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,rfeps,warnline,Ysave)
+#else
+  !$omp parallel do schedule(dynamic,8) &
+  !$omp private(keytemp,keyerr,itc,j,eosdummy,rfeps,warnline)
+#endif
+  do i=ghosts1,iupper
 
        keytemp = 0
        keyerr = 0
@@ -496,7 +528,8 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
        ! the composition's mass-excess offset jump together across shell
        ! interfaces, so the cell composition with the interface eps is an
        ! inconsistent state (offset mismatch ~1e18 erg/g at contacts).
-       ! Temporarily swap in Yionp/Yionm (this loop is serial).
+       ! Temporarily swap in Yionp/Yionm (only this iteration uses Yion(:,i),
+       ! so this is safe in the threaded loop).
        Ysave = Yion(:,i)
        if (idir.eq.1) then
           Yion(:,i) = Yionp(:,i)
@@ -546,30 +579,7 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
           j=i
           write(6,"(i4,1P10E15.6)") j,rhoin(j)/rho_gf,tempin(j),epsin(j)/eps_gf,yein(j)
           call flush(6)
-          if(.not.fake_neutrinos.and..not.do_leak_ros) then
-          ! let's pump in a tiny bit of energy < 0.01*epsin_orig
-             itc = 0
-             epsin0 = epsin(j)
-             do while(keyerr.ne.0.and.itc.lt.25) 
-                itc = itc + 1
-                epsin(j) = epsin(j) + epsin0 * 1.0001d0
-                
-                ! No need to limit eos variables here
-                call eos_full(i,rhoin(i),tempin(i),yein(i),epsin(i),pressin(i),eosdummy(20), & 
-                     eosdummy(19), &
-                     cs2in(i), & 
-                     eosdummy(2),&
-                     eosdummy(3),eosdummy(4),eosdummy(5),eosdummy(6), &
-                     eosdummy(7),eosdummy(8),eosdummy(9),eosdummy(10), &
-                     eosdummy(11),eosdummy(12),eosdummy(13),eosdummy(14), &
-                     keytemp,keyerr,eoskey,eos_rf_prec)
-             enddo
-             write(6,*) itc,keyerr
-             write(6,*) "############################################"
-             if(keyerr.ne.0) then
-                stop "problem in reconstruct: eos, could not be fixed."
-             endif
-          else if(GR.and.temp(i).gt.93.0d0.and.minval(alp(ghosts1+1:n1)).lt.0.45d0) then
+          if(GR.and.temp(i).gt.93.0d0.and.minval(alp(ghosts1+1:n1)).lt.0.45d0) then
              !try fixing the temp and finding the corresponding eps
              keytemp = 1
              keyerr = 0
@@ -668,5 +678,6 @@ subroutine reconstruction_eos_call(rhoin,tempin,yein,epsin,pressin,cs2in,idir)
        Yion(:,i) = Ysave
 #endif
   enddo
+  !$omp end parallel do
 
 end subroutine reconstruction_eos_call

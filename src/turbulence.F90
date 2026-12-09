@@ -4,13 +4,12 @@ subroutine turb_diff_terms
    use GR1D_module, only: x1, eps, ye, v_turb, alpha_turb, &
      alpha_turb_K, alpha_turb_e, alpha_turb_ye, dphidr, rhop, &
      pressp, v_turbp, qp, diff_term_eps, diff_term_ye, &
-     diff_term_K, n1, ghosts1
+     diff_term_K, n1, ghosts1, D_turb_eps, D_turb_ye, D_turb_K
    use Grad_module
    implicit none
 
    integer:: i
    real*8 :: Lambda_mixp
-   real*8 :: D_turb_eps, D_turb_ye, D_turb_K
    real*8 :: eps_grad(n1), ye_grad(n1), v2_turb_grad(n1)
 
    eps_grad = Gradient_int_p(eps,x1)
@@ -23,13 +22,14 @@ subroutine turb_diff_terms
       Lambda_mixp = min(Lambda_mixp,x1(i))
       
       ! Calculate diffusion coefficients as given in Couch et al. 2020 eqs. 29-31
-      D_turb_eps = alpha_turb_e * v_turbp(i) * Lambda_mixp
-      D_turb_ye = alpha_turb_ye * v_turbp(i) * Lambda_mixp
-      D_turb_K = alpha_turb_K * v_turbp(i) * Lambda_mixp
+      ! (module arrays, kept for output)
+      D_turb_eps(i) = alpha_turb_e * v_turbp(i) * Lambda_mixp
+      D_turb_ye(i) = alpha_turb_ye * v_turbp(i) * Lambda_mixp
+      D_turb_K(i) = alpha_turb_K * v_turbp(i) * Lambda_mixp
    
-      diff_term_eps(i) = qp(i,1) * D_turb_eps * eps_grad(i)
-      diff_term_ye(i) = qp(i,1) * D_turb_ye * ye_grad(i)
-      diff_term_K(i) = qp(i,1) * D_turb_K * v2_turb_grad(i)
+      diff_term_eps(i) = qp(i,1) * D_turb_eps(i) * eps_grad(i)
+      diff_term_ye(i) = qp(i,1) * D_turb_ye(i) * ye_grad(i)
+      diff_term_K(i) = qp(i,1) * D_turb_K(i) * v2_turb_grad(i)
    enddo 
 
 end subroutine turb_diff_terms

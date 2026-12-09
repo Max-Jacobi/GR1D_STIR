@@ -4,10 +4,11 @@
 !
 ! PURPOSE
 !   At high temperature the composition is set by NSE rather than by the reaction
-!   network: it is a unique function of (rho, T, Ye).  GR1D assumes NSE above T_eos_high
-!   and integrates the network below it; when a zone cools back below T_eos_high the
-!   network needs a starting composition.  This module provides that seed so the
-!   network has a valid handoff (see the burn loop in Step.F90).
+!   network: it is a unique function of (rho, T, Ye).  GR1D uses the NSE composition
+!   for T >= T_eos_low (the nuc_eos region and the blend window, where it feeds the
+!   Helmholtz side of the blended EOS) and integrates the network below T_eos_low,
+!   starting from the NSE composition when a zone cools out of the window (see the
+!   burn loop in Step.F90 and the initial seeding in map_profile.F90).
 !
 ! METHOD  (Seitenzahl, Townsley, Peng & Truran 2009, ADNDT 95, 96; Coulomb fit from
 !          Chabrier & Potekhin 1998 / Calder et al. 2007, ApJ 656, 313.)

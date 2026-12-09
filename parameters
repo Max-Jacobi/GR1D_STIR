@@ -33,6 +33,7 @@ reconstruction_method	=	"ppm"		# "tvd", "pc","ppm"
 ppm_origin_TVD		=	5		
 tvd_limiter		=	"MC"		# MC, minmod,
 flux_type		= 	"HLLE"		# HLLE
+con2prim_method		=	"kastaun"	# kastaun (threaded, GR non-rotating; others fall back to romero) or romero
 
 ####### EOS parameters #######
 eoskey			=	3		# hybrid: 1
@@ -45,8 +46,6 @@ eos_table_mref    = 931.49410d0	# MeV, mass the table's energy is measured from 
 eos_table_has_me  = 0		# 1 if the table's energy includes the electron rest mass (Hempel SFHo: 0, LS220: 1)
 #eos_table_mb     = 931.49410d0	# MeV, baryon mass in the table's density (default: amu)
 #eos_switch       = "T"		# "T": Helmholtz/table switch by temperature (default), "rho": by density, no NSE overwrite
-#T_eos_low        = 3.5d9	# K, pure Helmholtz below (eos_switch = "T")
-#T_eos_high       = 5.8d9	# K, pure nuc_eos above (eos_switch = "T")
 #rho_eos_low      = 1.0d8	# g/cm^3, Helmholtz + network below (eos_switch = "rho")
 #rho_eos_high     = 1.0d9	# g/cm^3, pure nuc_eos above (eos_switch = "rho")
 hybridgamma_th		=	1.30d0		# hybrid gamma_th
@@ -55,8 +54,17 @@ hybridgamma2		=	2.40d0		# hybrid gamma_th
 
 ####### BURN parameters #######
 helm_table_name   = "helm_table.dat"
-track_free_nucleons = 1		# track inert free n,p so NSE/composition can carry Ye/=0.5 (set 0 for networks that already include n,p, e.g. aprox19)
-eos_offset_rho    = 1.0d8	# transition density [g/cc] where the Helmholtz<->nuc_eos energy offset is matched
+track_free_nucleons = 1		# append inert n, p, Fe54, Fe56 (those the network lacks): NSE at Ye < 0.5, missing progenitor mass
+do_burn           = 1		# 0 freezes the composition (advection only: no network, no NSE re-solve)
+do_network        = 1		# 0: network off (NSE still on), composition only advected below T_eos_low
+network_after_bounce = 0	# 1: start the network at bounce (NSE on throughout; Collapse only)
+#burn_T_min       = 1.0d8	# [K] network only above
+#burn_dt_frac     = 0.05d0	# max change of the thermal energy per step by burning and cooling (<= 0: off)
+#do_thermal_nu    = 0		# 1: thermal neutrino losses (sneut5) where the stellar EOS is alone
+#nse_T_min        = 0.0d0	# [K] eos_switch = "rho": NSE at the hydro ye above this (0: off)
+#eos_blend_mode   = 0		# eos_switch = "rho": 0 linear, 1 smoothstep, 2 free-energy blend (thermodynamically consistent)
+T_eos_low         = 5.0d9	# [K] below: Helmholtz EOS + network composition
+T_eos_high        = 5.8d9	# [K] above: nuc_eos + NSE composition; in between: linear blend, NSE composition
 
 ####### Output parameters #######
 ntinfo			=	100		# stdout

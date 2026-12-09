@@ -40,9 +40,7 @@ subroutine nuc_eos_full(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
   real*8 :: d1,d2,d3
   real*8 :: ff(nvars)
   integer :: keyerrt   ! no initializer: that would imply SAVE (not thread-safe)
-  real*8 :: t1, t2
 
-  call GetThisTime(t1)
 
   if(xrho.gt.eos_rhomax) then
      stop "nuc_eos: rho > rhomax"
@@ -139,10 +137,6 @@ subroutine nuc_eos_full(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
 
   xzbar = ff(18)
 
-  call GetThisTime(t2)
-  !$omp atomic
-  timer_eosf = timer_eosf + (t2 - t1)
-
 end subroutine nuc_eos_full
 
 subroutine nuc_low_eos(xrho,xenr,xprs,xcs2,xdpderho,xdpdrhoe,keytemp)
@@ -188,9 +182,8 @@ subroutine nuc_eos_short(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
   real*8 :: lr,lt,y,xx,xeps,leps,xs
   real*8 :: d1,d2,d3,ff(8)
   integer :: keyerrt   ! no initializer: that would imply SAVE (not thread-safe)
-  real*8 :: t1, t2
 
-  call GetThisTime(t1)
+  keyerr = 0   ! also for the early returns below
 
   if(xrho.gt.eos_rhomax) then
      stop "nuc_eos: rho > rhomax"
@@ -235,7 +228,11 @@ subroutine nuc_eos_short(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
      !need to find temperature based on xeps
      call findtemp(lr,lt,y,leps,keyerrt,rfeps)
      if(keyerrt.ne.0) then
-        stop "Did not find temperature"
+        ! no state: the caller has to recover or stop (outputs defined, xtemp kept)
+        keyerr = keyerrt
+        xprs = 0.0d0; xent = 0.0d0; xmunu = 0.0d0; xcs2 = 0.0d0
+        xdedt = 0.0d0; xdpderho = 0.0d0; xdpdrhoe = 0.0d0
+        return
      endif
      xtemp = 10.0d0**lt
 
@@ -272,10 +269,6 @@ subroutine nuc_eos_short(xrho,xtemp,xye,xenr,xprs,xent,xcs2,xdedt,&
   xdpdrhoe = ff(7)
 
   xdpderho = ff(8)
-
-  call GetThisTime(t2)
-  !$omp atomic
-  timer_eoss = timer_eoss + (t2 - t1)
 
 end subroutine nuc_eos_short
 
