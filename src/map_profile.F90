@@ -166,7 +166,7 @@ subroutine map_profile(lprofile_name)
   do i=1,n1
      tk = temp(i)*temp_mev_to_kelvin
      if ((eos_switch .eq. 'T' .and. tk .ge. T_eos_low) .or. &
-         (eos_switch .eq. 'rho' .and. nse_T_min .gt. 0.0d0 .and. tk .ge. nse_T_min)) then
+         (nse_T_min .gt. 0.0d0 .and. tk .ge. nse_T_min)) then
         call nse_solve(rho(i)/rho_gf, tk, ye(i), Yion(:,i), nse_ierr)
         if (nse_ierr .ne. 0) then
            write(*,*) "map_profile: nse_solve failed at zone", i
