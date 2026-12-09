@@ -218,6 +218,7 @@ subroutine handle_output
     OutputFlagScalar = .false.
   endif
 
+  if (t_flip.ge.0.0d0 .and. (time+dt/time_gf).gt.t_flip) dt = max(t_flip-time, 1.0d-12*t_flip)*time_gf
   if ((time+dt/time_gf).gt.tend) then
     dt = (tend-time)*time_gf
   endif

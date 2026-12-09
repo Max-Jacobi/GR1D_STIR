@@ -118,6 +118,7 @@ subroutine input_parser
      if(has_parameter('rho_eos_low')) call get_double_parameter('rho_eos_low',rho_eos_low)
      if(has_parameter('rho_eos_high')) call get_double_parameter('rho_eos_high',rho_eos_high)
      if(has_parameter('nse_T_min')) call get_double_parameter('nse_T_min',nse_T_min)
+     if(has_parameter('t_flip')) call get_double_parameter('t_flip',t_flip)
      if(has_parameter('eos_blend_mode')) call get_integer_parameter('eos_blend_mode',eos_blend_mode)
      if(eos_switch.ne.'T'.and.eos_switch.ne.'rho') stop "eos_switch must be T or rho"
      if(has_parameter('burn_T_min')) call get_double_parameter('burn_T_min',burn_T_min)

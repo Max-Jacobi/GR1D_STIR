@@ -77,6 +77,7 @@ module GR1D_module
   integer :: rkstep = 0
 
   real*8 tend
+  real*8 :: t_flip = -1.0d0   ! >= 0: all velocities are reversed once at this time [s] (round trip of a flow)
   real*8 tend_wallclock
   ! optional ends of a run (staged collapse): minimum lapse below alp_stop, central density above rhoc_stop [g/cc]
   real*8 :: alp_stop = 0.0d0, rhoc_stop = 1.0d99
