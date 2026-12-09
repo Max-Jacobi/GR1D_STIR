@@ -48,6 +48,13 @@ write(*,*) "Running in serial mode, you sure you don't want OMP?"
      timer_step = timer_step + (t2 - t1)
 
      call postStep_analysis
+     ! primitives are the state between steps (Step starts with prim2con)
+     if (t_flip.ge.0.0d0 .and. time.ge.t_flip) then
+        v1 = -v1
+        v = -v
+        t_flip = -1.0d0
+        write(*,*) "all velocities reversed at t =", time
+     endif
      call flush(6)
 
   enddo IntegrationLoop
